@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Tauri build
+src-tauri/target/
+
+# Python
+src-python/.venv/
+src-python/.pytest_cache/
+src-python/__pycache__/
+src-python/**/__pycache__/
+src-python/*.egg-info/
+src-python/data/
+*.pyc
+*.pyo
+
+# Environment variables (contains secrets)
+src-python/.env
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
