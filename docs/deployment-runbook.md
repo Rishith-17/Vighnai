@@ -118,14 +118,14 @@ aws cloudformation deploy \
   --parameter-overrides \
       EnvironmentName=staging \
       ImageUri="${REPO}@sha256:REPLACE_WITH_DIGEST" \
-      AllowedFrontendOrigin=https://your-app.vercel.app \
+      AllowedFrontendOrigins=https://vighnai.in,https://www.vighnai.in \
       SupabaseJwtIssuer=https://YOUR_REF.supabase.co/auth/v1 \
       BedrockRegion=ap-south-1 \
   --no-execute-changeset
 ```
 
-`AllowedFrontendOrigin` accepts one explicit HTTPS origin. A wildcard is rejected
-by the template.
+`AllowedFrontendOrigins` accepts a comma-separated list of explicit HTTPS origins
+(for example the apex and `www`). Wildcards are deliberately not used.
 
 ### 5. Verify
 

@@ -204,7 +204,11 @@ Resources:
                   - ssm:GetParametersByPath
                   - ssm:GetParameters
                   - ssm:GetParameter
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vighnai/${EnvironmentName}/*"
+                Resource:
+                  # GetParametersByPath authorizes against the path node itself,
+                  # while GetParameter authorizes against each child parameter.
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vighnai/${EnvironmentName}"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vighnai/${EnvironmentName}/*"
               - Effect: Allow
                 Action: kms:Decrypt
                 Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm"

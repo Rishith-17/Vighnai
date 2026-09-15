@@ -17,13 +17,12 @@ Parameters:
       <account>.dkr.ecr.<region>.amazonaws.com/vighnai-backend-staging:<sha>.
       Prefer an immutable digest so a redeploy cannot silently change code.
 
-  AllowedFrontendOrigin:
-    Type: String
+  AllowedFrontendOrigins:
+    Type: CommaDelimitedList
     Description: >
-      Exact HTTPS origin of the deployed frontend, for example
-      https://app.example.com. A wildcard is deliberately not accepted.
-    AllowedPattern: "^https://[A-Za-z0-9.-]+(:[0-9]+)?$"
-    ConstraintDescription: Must be a single explicit HTTPS origin.
+      Explicit HTTPS origins of the deployed frontend(s), comma-separated, for
+      example https://vighnai.in,https://www.vighnai.in. Each must be an exact
+      origin with no path and no wildcard.
 
   SupabaseJwtIssuer:
     Type: String
@@ -55,11 +54,14 @@ Parameters:
   ReservedConcurrency:
     Type: Number
     Default: 5
-    MinValue: 1
+    MinValue: 0
     MaxValue: 50
     Description: >
-      Hard ceiling on parallel invocations. This is the primary blast-radius and
-      cost control: a traffic spike or retry storm cannot fan out unbounded.
+      Hard ceiling on parallel invocations: the primary blast-radius and cost
+      control. Set to 0 to omit the reservation on accounts whose total
+      concurrency limit is too low to reserve any (new accounts cap at 10, and
+      Lambda requires at least 10 unreserved); the account limit then caps
+      blast radius on its own until a limit increase is granted.
 
   BedrockModelId:
     Type: String
@@ -69,6 +71,9 @@ Parameters:
     Type: String
     Default: us-east-1
     Description: Region where the chosen Bedrock model is available.
+
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
 
 Resources:
   BackendFunction:
@@ -83,7 +88,7 @@ Resources:
         Fn::ImportValue: !Sub "vighnai-${EnvironmentName}-role-arn"
       Timeout: !Ref FunctionTimeoutSeconds
       MemorySize: !Ref FunctionMemoryMb
-      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref "AWS::NoValue"]
       Architectures: [x86_64]
       LoggingConfig:
         LogGroup:
@@ -101,7 +106,7 @@ Resources:
           SUPABASE_JWT_ISSUER: !Ref SupabaseJwtIssuer
           SUPABASE_JWKS_URL: !Sub "${SupabaseJwtIssuer}/.well-known/jwks.json"
           SUPABASE_JWT_AUDIENCE: !Ref SupabaseJwtAudience
-          CORS_ALLOWED_ORIGINS: !Ref AllowedFrontendOrigin
+          CORS_ALLOWED_ORIGINS: !Join [",", !Ref AllowedFrontendOrigins]
           BEDROCK_MODEL_ID: !Ref BedrockModelId
           # AWS_REGION is reserved by Lambda, so model routing uses its own name.
           BEDROCK_REGION: !Ref BedrockRegion
@@ -121,7 +126,7 @@ Resources:
       AuthType: NONE
       InvokeMode: BUFFERED
       Cors:
-        AllowOrigins: [!Ref AllowedFrontendOrigin]
+        AllowOrigins: !Ref AllowedFrontendOrigins
         AllowMethods: [GET, POST, PUT, PATCH, DELETE]
         AllowHeaders:
           - authorization

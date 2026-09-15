@@ -127,7 +127,7 @@ async def health_check():
     """Public liveness endpoint that exposes no tenant or dependency data."""
     return {
         "status": "ok",
-        "message": "English Coach backend is running",
+        "message": "Vighnai backend is running",
         "version": "0.1.0",
     }
 
