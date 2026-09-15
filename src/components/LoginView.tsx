@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, KeyRound, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 
 interface LoginViewProps {
@@ -12,45 +12,57 @@ function readableAuthError(error: unknown): string {
 }
 
 export function LoginView(_props: LoginViewProps = {}) {
-  const {
-    configured,
-    sendPasswordReset,
-    signInWithPassword,
-    signInWithProvider,
-    signUpWithPassword,
-  } = useAuth();
+  const { configured, sendEmailOtp, verifyEmailOtp, signInWithProvider } = useAuth();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(
     configured ? "" : "Authentication is not configured yet. Add the Supabase public environment values to continue.",
   );
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim() || !password) {
-      setNotice("Enter your email address and password.");
+    if (!email.trim()) {
+      setNotice("Enter your email address.");
       return;
     }
-    if (password.length < 8) {
-      setNotice("Use a password with at least 8 characters.");
-      return;
-    }
-
     setBusy(true);
     setNotice("");
     try {
-      const result = creatingAccount
-        ? await signUpWithPassword(email.trim(), password)
-        : await signInWithPassword(email.trim(), password);
+      const result = await sendEmailOtp(email.trim());
+      setStep("code");
       if (result.message) setNotice(result.message);
     } catch (error) {
       setNotice(readableAuthError(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleVerifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = code.trim();
+    if (token.length < 6) {
+      setNotice("Enter the 6-digit code from your email.");
+      return;
+    }
+    setBusy(true);
+    setNotice("");
+    try {
+      const result = await verifyEmailOtp(email.trim(), token);
+      if (result.message) setNotice(result.message);
+    } catch (error) {
+      setNotice(readableAuthError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function resetToEmail() {
+    setStep("email");
+    setCode("");
+    setNotice("");
   }
 
   async function handleProvider(provider: "google" | "github") {
@@ -60,22 +72,6 @@ export function LoginView(_props: LoginViewProps = {}) {
       await signInWithProvider(provider);
     } catch (error) {
       setNotice(readableAuthError(error));
-      setBusy(false);
-    }
-  }
-
-  async function handlePasswordReset() {
-    if (!email.trim()) {
-      setNotice("Enter your email address first, then request a password reset.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await sendPasswordReset(email.trim());
-      setNotice(result.message ?? "Password reset instructions sent.");
-    } catch (error) {
-      setNotice(readableAuthError(error));
-    } finally {
       setBusy(false);
     }
   }
@@ -99,19 +95,29 @@ export function LoginView(_props: LoginViewProps = {}) {
         <div className="login-entry-top"><span className="login-entry-status"><span /> Private &amp; secure</span><span className="login-entry-step">01 / 01</span></div>
         <div className="login-card">
           <p className="login-eyebrow">Welcome to Vighnai</p>
-          <h2 id="login-title">{creatingAccount ? "Create your account." : "Welcome back."}</h2>
-          <p className="login-subtitle">Sign in to keep your practice, reports, and progress together.</p>
+          <h2 id="login-title">{step === "email" ? "Sign in or sign up." : "Enter your code."}</h2>
+          <p className="login-subtitle">
+            {step === "email"
+              ? "We'll email you a one-time code. No password to remember."
+              : `We sent a 6-digit code to ${email.trim()}.`}
+          </p>
 
-          <form className="login-form" onSubmit={handleSubmit}>
-            <label className="login-label" htmlFor="login-email">Email address</label>
-            <div className="login-input-wrap"><Mail size={17} aria-hidden="true" /><input id="login-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} disabled={busy || !configured} onChange={(event) => setEmail(event.target.value)} /></div>
-            <div className="login-password-label"><label className="login-label" htmlFor="login-password">Password</label><button type="button" disabled={busy || !configured} onClick={() => void handlePasswordReset()}>Forgot password?</button></div>
-            <div className="login-input-wrap"><LockKeyhole size={17} aria-hidden="true" /><input id="login-password" type={showPassword ? "text" : "password"} autoComplete={creatingAccount ? "new-password" : "current-password"} placeholder="Enter your password" value={password} minLength={8} disabled={busy || !configured} onChange={(event) => setPassword(event.target.value)} /><button type="button" className="login-visibility" disabled={busy} onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-            <button className="login-primary-action" type="submit" disabled={busy || !configured}>{busy ? "Please wait..." : creatingAccount ? "Create account" : "Continue securely"} {!busy && <ArrowRight size={17} />}</button>
-          </form>
+          {step === "email" ? (
+            <form className="login-form" onSubmit={handleSendCode}>
+              <label className="login-label" htmlFor="login-email">Email address</label>
+              <div className="login-input-wrap"><Mail size={17} aria-hidden="true" /><input id="login-email" type="email" autoComplete="email" placeholder="you@example.com" value={email} disabled={busy || !configured} onChange={(event) => setEmail(event.target.value)} /></div>
+              <button className="login-primary-action" type="submit" disabled={busy || !configured}>{busy ? "Sending..." : "Send code"} {!busy && <ArrowRight size={17} />}</button>
+            </form>
+          ) : (
+            <form className="login-form" onSubmit={handleVerifyCode}>
+              <label className="login-label" htmlFor="login-code">6-digit code</label>
+              <div className="login-input-wrap"><KeyRound size={17} aria-hidden="true" /><input id="login-code" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6} value={code} disabled={busy} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ""))} /></div>
+              <button className="login-primary-action" type="submit" disabled={busy}>{busy ? "Verifying..." : "Verify & continue"} {!busy && <ArrowRight size={17} />}</button>
+              <button className="login-guest-action" type="button" disabled={busy} onClick={resetToEmail}><ArrowLeft size={16} /> Use a different email</button>
+            </form>
+          )}
 
           <p className="login-notice" aria-live="polite">{notice}</p>
-          <button className="login-guest-action" type="button" disabled={busy || !configured} onClick={() => { setCreatingAccount((value) => !value); setNotice(""); }}>{creatingAccount ? "Already have an account? Sign in" : "New here? Create an account"} <ArrowRight size={16} /></button>
           <div className="login-divider"><span /> <b>or</b> <span /></div>
           <button className="login-provider" type="button" disabled={busy || !configured} onClick={() => void handleProvider("google")}><span className="login-provider-mark">G</span> Continue with Google</button>
           <button className="login-provider" type="button" disabled={busy || !configured} onClick={() => void handleProvider("github")}><span className="login-provider-mark">GH</span> Continue with GitHub</button>

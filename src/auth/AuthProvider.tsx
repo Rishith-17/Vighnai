@@ -18,10 +18,9 @@ interface AuthContextValue {
   loading: boolean;
   session: Session | null;
   user: User | null;
-  signInWithPassword: (email: string, password: string) => Promise<AuthResult>;
-  signUpWithPassword: (email: string, password: string) => Promise<AuthResult>;
+  sendEmailOtp: (email: string) => Promise<AuthResult>;
+  verifyEmailOtp: (email: string, token: string) => Promise<AuthResult>;
   signInWithProvider: (provider: Extract<Provider, "google" | "github">) => Promise<void>;
-  sendPasswordReset: (email: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
 }
 
@@ -69,23 +68,21 @@ export function AuthProvider({ children }: PropsWithChildren) {
     loading,
     session,
     user: session?.user ?? null,
-    async signInWithPassword(email, password) {
-      const { error } = await requireSupabase().auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      return {};
-    },
-    async signUpWithPassword(email, password) {
-      const { data, error } = await requireSupabase().auth.signUp({
+    async sendEmailOtp(email) {
+      // Passwordless: Supabase emails a one-time code. shouldCreateUser lets a
+      // first-time visitor sign up with the same step, so there is no separate
+      // password or account-creation flow to maintain.
+      const { error } = await requireSupabase().auth.signInWithOtp({
         email,
-        password,
-        options: { emailRedirectTo: authRedirectUrl() },
+        options: { shouldCreateUser: true, emailRedirectTo: authRedirectUrl() },
       });
       if (error) throw error;
-      return {
-        message: data.session
-          ? "Account created and signed in."
-          : "Check your email to verify your account, then sign in.",
-      };
+      return { message: "We sent a 6-digit code to your email. Enter it below to continue." };
+    },
+    async verifyEmailOtp(email, token) {
+      const { error } = await requireSupabase().auth.verifyOtp({ email, token, type: "email" });
+      if (error) throw error;
+      return {};
     },
     async signInWithProvider(provider) {
       const { error } = await requireSupabase().auth.signInWithOAuth({
@@ -93,13 +90,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
         options: { redirectTo: authRedirectUrl() },
       });
       if (error) throw error;
-    },
-    async sendPasswordReset(email) {
-      const { error } = await requireSupabase().auth.resetPasswordForEmail(email, {
-        redirectTo: authRedirectUrl(),
-      });
-      if (error) throw error;
-      return { message: "Password reset instructions were sent if that account exists." };
     },
     async signOut() {
       const { error } = await requireSupabase().auth.signOut();
