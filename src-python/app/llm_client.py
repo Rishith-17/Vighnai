@@ -81,15 +81,23 @@ class LLMClient:
 
         # Determine auth mode
         self._api_key = bedrock_api_key or settings.bedrock_api_key
-        access_key = aws_access_key_id or settings.aws_access_key_id
-        secret_key = aws_secret_access_key or settings.aws_secret_access_key
+        # Explicit static keys are honored only when passed directly (local dev
+        # with a long-lived key). We deliberately do NOT fall back to
+        # settings.aws_access_key_id here: managed runtimes (Lambda) inject the
+        # execution role's *temporary* credentials into AWS_ACCESS_KEY_ID /
+        # AWS_SECRET_ACCESS_KEY, but those require the accompanying
+        # AWS_SESSION_TOKEN. Passing key+secret without the token would fail, so
+        # in that case we defer entirely to boto3's default credential chain,
+        # which reads all three and uses the role correctly.
+        access_key = aws_access_key_id
+        secret_key = aws_secret_access_key
 
         if self._api_key:
             # Use native Bedrock Converse API with Bearer token
             self._mode = "api_key"
             self._base_url = f"https://bedrock-runtime.{self.region}.amazonaws.com"
         elif access_key and secret_key:
-            # Use boto3 with IAM credentials
+            # Explicit long-lived credentials passed by the caller.
             self._mode = "iam"
             boto_config = BotoConfig(
                 region_name=self.region,
@@ -102,7 +110,8 @@ class LLMClient:
                 aws_secret_access_key=secret_key,
             )
         else:
-            # Try default credentials chain (env vars, instance profile, etc.)
+            # Default credentials chain: env vars incl. AWS_SESSION_TOKEN,
+            # Lambda execution role, instance profile, or shared config.
             self._mode = "iam"
             boto_config = BotoConfig(
                 region_name=self.region,
