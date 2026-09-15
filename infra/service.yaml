@@ -125,16 +125,10 @@ Resources:
       # valid bearer token, and /health exposes no tenant data.
       AuthType: NONE
       InvokeMode: BUFFERED
-      Cors:
-        AllowOrigins: !Ref AllowedFrontendOrigins
-        AllowMethods: [GET, POST, PUT, PATCH, DELETE]
-        AllowHeaders:
-          - authorization
-          - content-type
-          - x-request-id
-          - x-session-capability
-        AllowCredentials: false
-        MaxAge: 600
+      # CORS is handled solely by the application (FastAPI CORSMiddleware, driven
+      # by CORS_ALLOWED_ORIGINS). Configuring it here too made Lambda and the app
+      # each emit Access-Control-Allow-Origin, which browsers reject as a
+      # duplicate header. One layer owns CORS; the app is that layer.
 
   BackendFunctionUrlPermission:
     Type: AWS::Lambda::Permission
