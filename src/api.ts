@@ -486,7 +486,10 @@ export interface SlideScriptResponse {
 // ── API Calls ──
 
 export async function checkHealth(): Promise<HealthResponse> {
-  const res = await apiFetch(`${SIDECAR_URL}/health`);
+  // /health is public and must not depend on an auth session. Using a plain
+  // fetch avoids racing session restoration at startup and keeps the request a
+  // simple CORS GET (no Authorization header, so no preflight).
+  const res = await fetch(`${SIDECAR_URL}/health`);
   if (!res.ok) throw new Error("Backend unavailable");
   return res.json();
 }
