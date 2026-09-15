@@ -51,7 +51,7 @@ Review the change set before anything is created:
 ```bash
 aws cloudformation deploy \
   --template-file infra/foundation.yaml \
-  --stack-name eloquence-foundation-staging \
+  --stack-name vighnai-foundation-staging \
   --capabilities CAPABILITY_NAMED_IAM \
   --region ap-south-1 \
   --parameter-overrides \
@@ -75,7 +75,7 @@ Written directly to SSM so they never enter a template, git, or state file:
 ```bash
 for NAME in SARVAM_API_KEY DEEPGRAM_API_KEY AZURE_SPEECH_KEY; do
   aws ssm put-parameter --type SecureString --overwrite \
-    --name "/eloquence/staging/${NAME}" --value "REPLACE_ME" --region ap-south-1
+    --name "/vighnai/staging/${NAME}" --value "REPLACE_ME" --region ap-south-1
 done
 ```
 
@@ -91,7 +91,7 @@ access key is created anywhere.
 ```bash
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 REGION=ap-south-1
-REPO="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/eloquence-backend-staging"
+REPO="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/vighnai-backend-staging"
 
 aws ecr get-login-password --region "${REGION}" \
   | docker login --username AWS --password-stdin "${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
@@ -103,7 +103,7 @@ docker push "${REPO}:$(git rev-parse --short HEAD)"
 Deploy by digest rather than tag so a redeploy cannot silently change code:
 
 ```bash
-aws ecr describe-images --repository-name eloquence-backend-staging \
+aws ecr describe-images --repository-name vighnai-backend-staging \
   --image-ids imageTag=$(git rev-parse --short HEAD) \
   --query 'imageDetails[0].imageDigest' --output text --region "${REGION}"
 ```
@@ -113,7 +113,7 @@ aws ecr describe-images --repository-name eloquence-backend-staging \
 ```bash
 aws cloudformation deploy \
   --template-file infra/service.yaml \
-  --stack-name eloquence-service-staging \
+  --stack-name vighnai-service-staging \
   --region ap-south-1 \
   --parameter-overrides \
       EnvironmentName=staging \
@@ -130,7 +130,7 @@ by the template.
 ### 5. Verify
 
 ```bash
-BACKEND=$(aws cloudformation describe-stacks --stack-name eloquence-service-staging \
+BACKEND=$(aws cloudformation describe-stacks --stack-name vighnai-service-staging \
   --query "Stacks[0].Outputs[?OutputKey=='BackendUrl'].OutputValue" --output text)
 
 curl -fsS "${BACKEND}health"                 # expect 200

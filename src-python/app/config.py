@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     supabase_jwks_cache_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     supabase_jwks_fetch_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     supabase_jwt_leeway_seconds: int = Field(default=30, ge=0, le=120)
-    dynamodb_table_name: str = "eloquence-development"
+    dynamodb_table_name: str = "vighnai-development"
     dynamodb_region: str = "ap-south-1"
     dynamodb_billing_mode: str = "PROVISIONED"
     dynamodb_read_capacity: int = 5

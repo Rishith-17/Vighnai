@@ -45,7 +45,7 @@ Requirements and engineering defaults were authorized by the owner on 2026-09-14
 
 ## Aggregate and Key Decisions
 
-- **Table:** One environment-specific table (`eloquence-staging` or `eloquence-production`) with string `pk` and `sk`; no GSI is required for launch.
+- **Table:** One environment-specific table (`vighnai-staging` or `vighnai-production`) with string `pk` and `sk`; no GSI is required for launch.
 - **User aggregate:** `pk = USER#<verified-sub>`. All owner-scoped records share this identifying relationship. Code must construct this value from `request.state.current_user.user_id` only.
 - **Canonical session records:** `SESSION#<sessionId>#META`, `#STATE`, `#REPORT`, `#OP#<clientOperationId>`, `#TURN#<sequence>#<clientTurnId>`, and `#SECTION#<sequence>#<clientSectionId>`.
 - **Recent-session projection:** `SESSION_LIST#<mode>#<status>#<reverseEpochMs>#<sessionId>`. Mode+status queries are naturally ordered newest-first. A bounded caller that needs multiple statuses queries the finite allowed statuses and merges at most one page from each; it never scans.

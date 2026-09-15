@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Eloquence backend service: the container-image Lambda and its HTTPS Function
+  Vighnai backend service: the container-image Lambda and its HTTPS Function
   URL. Deploy after the foundation stack and after pushing an image. Contains no
   secret material; provider keys are read at runtime from SSM Parameter Store.
 
@@ -14,7 +14,7 @@ Parameters:
     Type: String
     Description: >
       Full ECR image URI including tag or digest, for example
-      <account>.dkr.ecr.<region>.amazonaws.com/eloquence-backend-staging:<sha>.
+      <account>.dkr.ecr.<region>.amazonaws.com/vighnai-backend-staging:<sha>.
       Prefer an immutable digest so a redeploy cannot silently change code.
 
   AllowedFrontendOrigin:
@@ -74,30 +74,30 @@ Resources:
   BackendFunction:
     Type: AWS::Lambda::Function
     Properties:
-      FunctionName: !Sub "eloquence-backend-${EnvironmentName}"
-      Description: Owner-scoped Eloquence API served from a container image.
+      FunctionName: !Sub "vighnai-backend-${EnvironmentName}"
+      Description: Owner-scoped Vighnai API served from a container image.
       PackageType: Image
       Code:
         ImageUri: !Ref ImageUri
       Role:
-        Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-role-arn"
+        Fn::ImportValue: !Sub "vighnai-${EnvironmentName}-role-arn"
       Timeout: !Ref FunctionTimeoutSeconds
       MemorySize: !Ref FunctionMemoryMb
       ReservedConcurrentExecutions: !Ref ReservedConcurrency
       Architectures: [x86_64]
       LoggingConfig:
         LogGroup:
-          Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-log-group"
+          Fn::ImportValue: !Sub "vighnai-${EnvironmentName}-log-group"
       Environment:
         Variables:
           # Startup validation refuses to serve unless these two agree.
           APP_ENVIRONMENT: production
           PERSISTENCE_BACKEND: dynamodb
           DYNAMODB_TABLE_NAME:
-            Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-table-name"
+            Fn::ImportValue: !Sub "vighnai-${EnvironmentName}-table-name"
           DYNAMODB_REGION: !Ref AWS::Region
           # Secrets are resolved at cold start from this path, never from here.
-          SSM_PARAMETER_PREFIX: !Sub "/eloquence/${EnvironmentName}"
+          SSM_PARAMETER_PREFIX: !Sub "/vighnai/${EnvironmentName}"
           SUPABASE_JWT_ISSUER: !Ref SupabaseJwtIssuer
           SUPABASE_JWKS_URL: !Sub "${SupabaseJwtIssuer}/.well-known/jwks.json"
           SUPABASE_JWT_AUDIENCE: !Ref SupabaseJwtAudience
@@ -107,7 +107,7 @@ Resources:
           BEDROCK_REGION: !Ref BedrockRegion
       Tags:
         - Key: Application
-          Value: eloquence
+          Value: vighnai
         - Key: Environment
           Value: !Ref EnvironmentName
 
@@ -142,7 +142,7 @@ Resources:
   FunctionErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "eloquence-${EnvironmentName}-backend-errors"
+      AlarmName: !Sub "vighnai-${EnvironmentName}-backend-errors"
       AlarmDescription: Unhandled backend errors, which users experience as failures.
       Namespace: AWS/Lambda
       MetricName: Errors
@@ -159,7 +159,7 @@ Resources:
   FunctionThrottleAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "eloquence-${EnvironmentName}-backend-throttles"
+      AlarmName: !Sub "vighnai-${EnvironmentName}-backend-throttles"
       AlarmDescription: >
         Requests rejected by the concurrency ceiling. Expected under a spike;
         sustained throttling means the ceiling needs a deliberate increase.

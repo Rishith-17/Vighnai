@@ -1,12 +1,12 @@
-# Eloquence DynamoDB Data Model
+# Vighnai DynamoDB Data Model
 
 ## Design Philosophy
 
 The launch model uses one operationally coupled Standard table per environment because every application record has the same backup, retention, encryption, and verified-user authorization boundary. The verified Supabase `sub` is the identifying parent for every item. Session metadata, mutable state, operations, transcript fragments, and reports are separate items to isolate update rates and bound item size. No request-path Scan and no cross-user GSI are allowed.
 
-## Table Design: EloquenceData
+## Table Design: VighnaiData
 
-Production physical names are `eloquence-staging` and `eloquence-production`; local validation uses `EloquenceData`.
+Production physical names are `vighnai-staging` and `vighnai-production`; local validation uses `VighnaiData`.
 
 | pk | sk | entity_type | Representative attributes |
 |---|---|---|---|
@@ -166,7 +166,7 @@ The generated report below is a conservative comparison, not the launch bill for
 
 | Resource      | Type  | Storage (GB) | Monthly Cost |
 | ------------- | ----- | ------------ | ------------ |
-| EloquenceData | Table | 12.23        | $3.06        |
+| VighnaiData | Table | 12.23        | $3.06        |
 
 ### Read and Write Request Costs
 
@@ -174,9 +174,9 @@ The generated report below is a conservative comparison, not the launch bill for
 
 | Resource      | Type  | Monthly Cost |
 | ------------- | ----- | ------------ |
-| EloquenceData | Table | $92.12       |
+| VighnaiData | Table | $92.12       |
 
-#### EloquenceData Table
+#### VighnaiData Table
 
 **Monthly Cost:** $92.12
 

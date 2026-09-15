@@ -231,7 +231,7 @@ function App() {
   if (!backendConnected) {
     return (
       <div className="container">
-        <h1>English Coach</h1>
+        <h1>Vighnai</h1>
         <p className="subtitle">Your Personal AI Speaking &amp; Interview Coach</p>
         <div className="status-card disconnected">
           <div className="status-indicator" />

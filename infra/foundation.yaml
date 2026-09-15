@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Eloquence foundation: owner-scoped DynamoDB table, cost guardrails, container
+  Vighnai foundation: owner-scoped DynamoDB table, cost guardrails, container
   registry, and the least-privilege execution role. Deploy this before the
   backend service stack. Contains no secret material.
 
@@ -67,7 +67,7 @@ Resources:
     UpdateReplacePolicy: Retain
     DeletionPolicy: Retain
     Properties:
-      TableName: !Sub "eloquence-${EnvironmentName}"
+      TableName: !Sub "vighnai-${EnvironmentName}"
       BillingMode: PROVISIONED
       ProvisionedThroughput:
         ReadCapacityUnits: !Ref TableReadCapacity
@@ -95,7 +95,7 @@ Resources:
         PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
       Tags:
         - Key: Application
-          Value: eloquence
+          Value: vighnai
         - Key: Environment
           Value: !Ref EnvironmentName
 
@@ -104,7 +104,7 @@ Resources:
   BackendRepository:
     Type: AWS::ECR::Repository
     Properties:
-      RepositoryName: !Sub "eloquence-backend-${EnvironmentName}"
+      RepositoryName: !Sub "vighnai-backend-${EnvironmentName}"
       ImageScanningConfiguration:
         ScanOnPush: true
       ImageTagMutability: MUTABLE
@@ -142,13 +142,13 @@ Resources:
   BackendLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub "/aws/lambda/eloquence-backend-${EnvironmentName}"
+      LogGroupName: !Sub "/aws/lambda/vighnai-backend-${EnvironmentName}"
       RetentionInDays: !Ref LogRetentionDays
 
   BackendExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "eloquence-backend-${EnvironmentName}"
+      RoleName: !Sub "vighnai-backend-${EnvironmentName}"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -204,7 +204,7 @@ Resources:
                   - ssm:GetParametersByPath
                   - ssm:GetParameters
                   - ssm:GetParameter
-                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eloquence/${EnvironmentName}/*"
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/vighnai/${EnvironmentName}/*"
               - Effect: Allow
                 Action: kms:Decrypt
                 Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm"
@@ -219,7 +219,7 @@ Resources:
                 Resource: !Sub "${BackendLogGroup.Arn}:*"
       Tags:
         - Key: Application
-          Value: eloquence
+          Value: vighnai
         - Key: Environment
           Value: !Ref EnvironmentName
 
@@ -228,8 +228,8 @@ Resources:
   CostAlertTopic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: !Sub "eloquence-cost-alerts-${EnvironmentName}"
-      DisplayName: Eloquence cost alerts
+      TopicName: !Sub "vighnai-cost-alerts-${EnvironmentName}"
+      DisplayName: Vighnai cost alerts
 
   CostAlertSubscription:
     Type: AWS::SNS::Subscription
@@ -242,7 +242,7 @@ Resources:
     Type: AWS::Budgets::Budget
     Properties:
       Budget:
-        BudgetName: !Sub "eloquence-${EnvironmentName}-monthly"
+        BudgetName: !Sub "vighnai-${EnvironmentName}-monthly"
         BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
@@ -278,7 +278,7 @@ Resources:
   TableReadThrottleAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "eloquence-${EnvironmentName}-table-read-throttle"
+      AlarmName: !Sub "vighnai-${EnvironmentName}-table-read-throttle"
       AlarmDescription: >
         Sustained read throttling means provisioned capacity is too low and users
         are seeing failures. Raise capacity deliberately rather than silently.
@@ -299,7 +299,7 @@ Resources:
   TableWriteThrottleAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "eloquence-${EnvironmentName}-table-write-throttle"
+      AlarmName: !Sub "vighnai-${EnvironmentName}-table-write-throttle"
       AlarmDescription: Sustained write throttling on the owner-scoped table.
       Namespace: AWS/DynamoDB
       MetricName: WriteThrottleEvents
@@ -323,24 +323,24 @@ Outputs:
     Description: DynamoDB table name for DYNAMODB_TABLE_NAME.
     Value: !Ref DataTable
     Export:
-      Name: !Sub "eloquence-${EnvironmentName}-table-name"
+      Name: !Sub "vighnai-${EnvironmentName}-table-name"
   TableArn:
     Value: !GetAtt DataTable.Arn
     Export:
-      Name: !Sub "eloquence-${EnvironmentName}-table-arn"
+      Name: !Sub "vighnai-${EnvironmentName}-table-arn"
   ExecutionRoleArn:
     Value: !GetAtt BackendExecutionRole.Arn
     Export:
-      Name: !Sub "eloquence-${EnvironmentName}-role-arn"
+      Name: !Sub "vighnai-${EnvironmentName}-role-arn"
   RepositoryUri:
     Description: Push the backend container image here.
     Value: !GetAtt BackendRepository.RepositoryUri
     Export:
-      Name: !Sub "eloquence-${EnvironmentName}-repository-uri"
+      Name: !Sub "vighnai-${EnvironmentName}-repository-uri"
   LogGroupName:
     Value: !Ref BackendLogGroup
     Export:
-      Name: !Sub "eloquence-${EnvironmentName}-log-group"
+      Name: !Sub "vighnai-${EnvironmentName}-log-group"
   SecretParameterPrefix:
     Description: Write provider keys here as SecureString parameters.
-    Value: !Sub "/eloquence/${EnvironmentName}"
+    Value: !Sub "/vighnai/${EnvironmentName}"

@@ -82,8 +82,8 @@ export function LoginView(_props: LoginViewProps = {}) {
 
   return (
     <main className="login-page">
-      <section className="login-story" aria-label="About Eloquence">
-        <div className="login-brand"><span className="login-brand-mark">E</span><span>eloquence</span></div>
+      <section className="login-story" aria-label="About Vighnai">
+        <div className="login-brand"><span className="login-brand-mark">V</span><span>Vighnai</span></div>
         <div className="login-story-copy">
           <p className="login-eyebrow">Your speaking studio</p>
           <h1>Speak with<br /><em>presence</em></h1>
@@ -98,7 +98,7 @@ export function LoginView(_props: LoginViewProps = {}) {
       <section className="login-entry" aria-labelledby="login-title">
         <div className="login-entry-top"><span className="login-entry-status"><span /> Private &amp; secure</span><span className="login-entry-step">01 / 01</span></div>
         <div className="login-card">
-          <p className="login-eyebrow">Welcome to eloquence</p>
+          <p className="login-eyebrow">Welcome to Vighnai</p>
           <h2 id="login-title">{creatingAccount ? "Create your account." : "Welcome back."}</h2>
           <p className="login-subtitle">Sign in to keep your practice, reports, and progress together.</p>
 
@@ -119,7 +119,7 @@ export function LoginView(_props: LoginViewProps = {}) {
         <div className="login-trust-row"><ShieldCheck size={16} /><span>Your practice data is available only after secure sign-in.</span></div>
         <p className="login-terms">By continuing, you agree to the Terms of Use and Privacy Policy.</p>
       </section>
-      <div className="login-benefit-strip" aria-label="Eloquence benefits"><span><Check size={15} /> Practice with purpose</span><span><Check size={15} /> Clear next steps</span><span><Check size={15} /> Your progress, together</span></div>
+      <div className="login-benefit-strip" aria-label="Vighnai benefits"><span><Check size={15} /> Practice with purpose</span><span><Check size={15} /> Clear next steps</span><span><Check size={15} /> Your progress, together</span></div>
     </main>
   );
 }

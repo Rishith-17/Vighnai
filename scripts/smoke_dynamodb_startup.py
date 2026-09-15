@@ -22,7 +22,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 ENDPOINT = os.environ.get("DYNAMODB_LOCAL_ENDPOINT", "http://127.0.0.1:8767")
-TABLE = f"eloquence-smoke-{uuid.uuid4().hex[:12]}"
+TABLE = f"vighnai-smoke-{uuid.uuid4().hex[:12]}"
 
 os.environ.update({
     "APP_ENVIRONMENT": "development",

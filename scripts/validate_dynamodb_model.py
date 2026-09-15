@@ -138,7 +138,7 @@ def _assert_isolation_and_final_state(client) -> dict[str, Any]:
     session_a = "01K5A000000000000000000001"
 
     leaked = client.get_item(
-        TableName="EloquenceData",
+        TableName="VighnaiData",
         Key={
             "pk": {"S": owner_b},
             "sk": {"S": f"SESSION#{session_a}#META"},
@@ -149,7 +149,7 @@ def _assert_isolation_and_final_state(client) -> dict[str, Any]:
         raise AssertionError("Cross-user exact-session lookup returned another owner's item")
 
     finalized = client.get_item(
-        TableName="EloquenceData",
+        TableName="VighnaiData",
         Key={
             "pk": {"S": owner_a},
             "sk": {"S": "SESSION#01K5A000000000000000000002#REPORT"},
@@ -160,7 +160,7 @@ def _assert_isolation_and_final_state(client) -> dict[str, Any]:
         raise AssertionError("Finalization transaction did not persist its canonical report")
 
     deleted_owner = client.query(
-        TableName="EloquenceData",
+        TableName="VighnaiData",
         KeyConditionExpression="#pk = :pk",
         ExpressionAttributeNames={"#pk": "pk"},
         ExpressionAttributeValues={
@@ -171,7 +171,7 @@ def _assert_isolation_and_final_state(client) -> dict[str, Any]:
     if deleted_owner["Count"] != 0:
         raise AssertionError("Owner deletion batch left modeled records behind")
 
-    description = client.describe_table(TableName="EloquenceData")["Table"]
+    description = client.describe_table(TableName="VighnaiData")["Table"]
     if description.get("GlobalSecondaryIndexes") or description.get("LocalSecondaryIndexes"):
         raise AssertionError("The launch model must not create secondary indexes")
 

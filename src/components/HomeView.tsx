@@ -168,7 +168,7 @@ export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
       <main className="format-detail-page">
         <header className="format-detail-header">
           <button className="format-back-button" onClick={returnToFormats}><ArrowLeft size={17} /> All formats</button>
-          <span className="detail-brand"><span aria-hidden="true">E</span> eloquence</span>
+          <span className="detail-brand"><span aria-hidden="true">V</span> Vighnai</span>
           <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
         </header>
         <section className={`format-detail-hero ${selected.accent}`} aria-labelledby="selected-format-title">
@@ -199,7 +199,7 @@ export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
   return (
     <main className="format-home-page">
       <header className="format-home-header">
-        <div className="format-brand"><span className="format-brand-mark">E</span><span>eloquence</span></div>
+        <div className="format-brand"><span className="format-brand-mark">V</span><span>Vighnai</span></div>
         <p className="format-date">{dateLabel}</p>
         <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
       </header>

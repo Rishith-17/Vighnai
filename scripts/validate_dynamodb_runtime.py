@@ -228,7 +228,7 @@ def _validate_sections_and_state_operations(
 
 def main() -> None:
     endpoint = os.environ.get("DYNAMODB_LOCAL_ENDPOINT", "http://127.0.0.1:8766")
-    table_name = f"eloquence-runtime-validation-{uuid.uuid4().hex[:12]}"
+    table_name = f"vighnai-runtime-validation-{uuid.uuid4().hex[:12]}"
     client = boto3.client(
         "dynamodb",
         region_name="ap-south-1",

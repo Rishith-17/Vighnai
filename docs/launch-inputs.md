@@ -34,7 +34,7 @@ Initial free-tier beta settings:
 - Region: `ap-south-1`
 - Start capacity: 5 read capacity units (RCU) and 5 write capacity units (WCU)
 - Hard beta ceiling: 25 RCU and 25 WCU; autoscaling must not exceed this without approved budget increase
-- Table names: `eloquence-staging` and `eloquence-production`
+- Table names: `vighnai-staging` and `vighnai-production`
 - Encryption: AWS-owned encryption initially
 - Point-in-time recovery: defer for the free-tier beta; enable before broad real-user launch
 - TTL: use only for approved temporary/retention-bound records

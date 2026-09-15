@@ -1146,7 +1146,7 @@ The current backend is not deployable to this topology unchanged. SQLite startup
 ### 22.2 DynamoDB ownership and billing rules
 
 - Use provisioned capacity for the free-tier beta: start at 5 RCU / 5 WCU and cap autoscaling at 25 RCU / 25 WCU. Do not switch to on-demand capacity or raise the cap without measured load evidence and budget approval.
-- Use separate `eloquence-staging` and `eloquence-production` tables.
+- Use separate `vighnai-staging` and `vighnai-production` tables.
 - Derive the user partition scope exclusively from the verified Supabase JWT `sub` claim.
 - Every user-facing operation must use `GetItem`, `Query`, conditional writes, batch operations, or transactions with user-scoped keys; request-path table scans are forbidden.
 - Use condition expressions, client operation IDs, request hashes, leases, optimistic state versions, and `TransactWriteItems` to preserve existing replay/finalization guarantees.
