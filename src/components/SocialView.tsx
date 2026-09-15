@@ -21,16 +21,19 @@ import {
 import { getSocialProgress, SocialProgress } from "../api";
 import { AdviceReport } from "./AdviceReport";
 import { useRealtimeVoice } from "../hooks/useRealtimeVoice";
+import type { SessionStartSource } from "../telemetry";
 import { speak, stopSpeaking } from "../lib/speak";
 import { SocialReportView } from "./SocialReportView";
 import { SocialProgressView } from "./SocialProgressView";
 import { ModeIntro, MODE_INTROS, MODE_ACCENTS } from "./ModeIntro";
+import { SessionActivityVisual } from "./SessionActivityVisual";
 
 type Stage = "intro" | "choose" | "setup" | "roleplay" | "scoring" | "report" | "advice" | "progress";
 
 type Engagement = "up" | "neutral" | "down";
 
 interface SocialViewProps {
+  launchSource: SessionStartSource;
   onExit: () => void;
 }
 
@@ -42,7 +45,7 @@ const DIFFICULTIES = [
 
 interface Line { role: "them" | "you"; text: string; }
 
-export function SocialView({ onExit }: SocialViewProps) {
+export function SocialView({ launchSource, onExit }: SocialViewProps) {
   const [stage, setStage] = useState<Stage>("intro");
   const [error, setError] = useState<string | null>(null);
 
@@ -98,7 +101,7 @@ export function SocialView({ onExit }: SocialViewProps) {
   async function handleStartRoleplay() {
     setError(null);
     try {
-      const s = await startSocialRoleplay(selScenario, difficulty);
+      const s = await startSocialRoleplay(selScenario, difficulty, launchSource);
       setSession(s); sessionRef.current = s;
       setLines([{ role: "them", text: s.opening_message }]);
       setStage("roleplay");
@@ -151,7 +154,7 @@ export function SocialView({ onExit }: SocialViewProps) {
     return (
       <SocialReportView
         report={report}
-        sessionId={report.session_id}
+        sessionId={Number(report.session_id)}
         personaName={session?.persona_name || "They"}
         onDone={onExit}
         onViewProgress={handleViewProgress}
@@ -175,7 +178,7 @@ export function SocialView({ onExit }: SocialViewProps) {
   return (
     <div className="doc-mode-view">
       <div className="doc-mode-header">
-        <h2>Social Confidence</h2>
+        <h2>Mehfil — Social confidence</h2>
         <button className="end-btn" onClick={onExit}>Exit</button>
       </div>
       {error && <div className="error-bar">{error}</div>}
@@ -247,9 +250,11 @@ export function SocialView({ onExit }: SocialViewProps) {
             <div ref={scrollRef} />
           </div>
           <div className="live-indicator">
-            <div className="live-orb" style={{ transform: `scale(${1 + voice.audioLevel * 0.8})`, opacity: voice.state === "recording" ? 1 : 0.6 }}>
-              <div className="orb-inner" />
-            </div>
+            <SessionActivityVisual
+              mode="social"
+              state={voice.state}
+              audioLevel={voice.audioLevel}
+            />
             <span className="live-label">{statusLabel[voice.state] || ""}</span>
           </div>
           <button className="primary-btn" onClick={handleEnd}>End & Get My Charisma Report</button>

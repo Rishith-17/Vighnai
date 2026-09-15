@@ -16,6 +16,9 @@ from sqlalchemy import (
     Boolean,
     ForeignKey,
     JSON,
+    Index,
+    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import relationship
 
@@ -64,6 +67,7 @@ class Session(Base):
     duration_seconds = Column(Integer, default=0)
     transcript = Column(JSON, default=list)  # List of {role, text, timestamp}
     status = Column(String(20), default="active")  # active, completed, abandoned
+    progress_eligible = Column(Boolean, nullable=False, default=False)
     difficulty_level = Column(Integer, default=3)  # 1-5
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -171,6 +175,124 @@ class DocumentArtifact(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class ProductEvent(Base):
+    """Privacy-safe product funnel event with no user text or raw identifiers."""
+
+    __tablename__ = "product_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    schema_version = Column(Integer, nullable=False, default=1)
+    event_name = Column(String(50), nullable=False, index=True)
+    mode = Column(String(30), nullable=True, index=True)
+    source = Column(String(30), nullable=True)
+    outcome = Column(String(20), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class AdaptiveInterviewState(Base):
+    """Durable, versioned orchestration state for a Mulaqat interview."""
+
+    __tablename__ = "adaptive_interview_states"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False, index=True)
+    schema_version = Column(Integer, nullable=False, default=1)
+    access_token_hash = Column(String(64), nullable=True)
+    state_version = Column(Integer, nullable=False, default=0)
+    operation_kind = Column(String(20), nullable=True)
+    operation_token = Column(String(64), nullable=True)
+    operation_expires_at = Column(DateTime, nullable=True)
+    finalization_status = Column(String(20), nullable=False, default="idle")
+    finalization_payload = Column(JSON, nullable=True)
+    config = Column(JSON, default=dict)
+    blueprint = Column(JSON, default=dict)
+    orchestrator_state = Column(JSON, default=dict)
+    evidence = Column(JSON, default=dict)
+    usage = Column(JSON, default=dict)
+    turn_responses = Column(JSON, default=dict)
+    metrics = Column(JSON, default=dict)
+    transcript = Column(JSON, default=list)
+    final_report = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class AdaptiveInterviewTurn(Base):
+    """Durable idempotency and lease record for one accepted candidate turn."""
+
+    __tablename__ = "adaptive_interview_turns"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_turn_id", name="uq_adaptive_turn_session_client"),
+        Index(
+            "uq_adaptive_turn_processing_session",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status = 'processing'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    client_turn_id = Column(String(128), nullable=False)
+    request_hash = Column(String(64), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    claim_token = Column(String(64), nullable=True)
+    base_state_version = Column(Integer, nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True)
+    response = Column(JSON, nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class AadharSessionState(Base):
+    """Durable lifecycle and finalization state for fundamentals practice."""
+
+    __tablename__ = "aadhar_session_states"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False, index=True)
+    operation_kind = Column(String(20), nullable=True)
+    operation_token = Column(String(64), nullable=True)
+    operation_expires_at = Column(DateTime, nullable=True)
+    finalization_status = Column(String(20), nullable=False, default="idle")
+    finalization_payload = Column(JSON, nullable=True)
+    final_report = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class AadharSection(Base):
+    """Audio-free durable idempotency record for one fundamentals section."""
+
+    __tablename__ = "aadhar_sections"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_section_id", name="uq_aadhar_section_session_client"),
+        Index(
+            "uq_aadhar_section_processing_session",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status = 'processing'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    client_section_id = Column(String(128), nullable=False)
+    request_sha256 = Column(String(64), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    claim_token = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    transcript = Column(Text, nullable=True)
+    local_metrics = Column(JSON, nullable=True)
+    pronunciation = Column(JSON, nullable=True)
+    replay_response = Column(JSON, nullable=True)
+    safe_error = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
 class StrictReport(Base):
     """
     A strict 0-100 scoring report for presentation or resume-interview sessions.
@@ -182,7 +304,7 @@ class StrictReport(Base):
     __tablename__ = "strict_reports"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False)
     mode = Column(String(30), nullable=False)  # presentation, resume_interview
     overall_score = Column(Float, default=0.0)  # 0-100
     category_scores = Column(JSON, default=dict)  # {category: score(0-100)}
@@ -190,4 +312,166 @@ class StrictReport(Base):
     strengths = Column(JSON, default=list)
     confidence_note = Column(Text, default="")
     summary = Column(Text, default="")
+    metrics = Column(JSON, default=dict)
+    pronunciation_assessment = Column(JSON, nullable=True)
+    vocabulary_recommendations = Column(JSON, default=list)
+    report_payload = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TarkSessionState(Base):
+    """Durable, versioned orchestration state for a Tark project-defense session."""
+
+    __tablename__ = "tark_session_states"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False, index=True)
+    schema_version = Column(Integer, nullable=False, default=1)
+    access_token_hash = Column(String(64), nullable=False)
+    state_version = Column(Integer, nullable=False, default=0)
+    operation_kind = Column(String(20), nullable=True)
+    operation_token = Column(String(64), nullable=True)
+    operation_expires_at = Column(DateTime, nullable=True)
+    finalization_status = Column(String(20), nullable=False, default="idle")
+    finalization_payload = Column(JSON, nullable=True)
+    config = Column(JSON, default=dict)
+    orchestrator_state = Column(JSON, default=dict)
+    coverage = Column(JSON, default=dict)
+    defense_maturity = Column(JSON, default=dict)
+    claims = Column(JSON, default=list)
+    usage = Column(JSON, default=dict)
+    metrics = Column(JSON, default=dict)
+    transcript = Column(JSON, default=list)
+    final_report = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class HonslaSessionState(Base):
+    """Durable state for one Honsla stage-performance rehearsal."""
+
+    __tablename__ = "honsla_session_states"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False, index=True)
+    stage_format = Column(String(30), nullable=False)
+    selected_language = Column(String(40), nullable=False)
+    practice_path = Column(String(30), nullable=False)
+    rehearsal_phase = Column(String(30), nullable=False, default="practice_workspace")
+    own_script = Column(Text, nullable=True)
+    event_brief = Column(JSON, nullable=True)
+    generated_script = Column(Text, nullable=True)
+    operation_kind = Column(String(30), nullable=True)
+    operation_token = Column(String(64), nullable=True)
+    operation_expires_at = Column(DateTime, nullable=True)
+    finalization_status = Column(String(20), nullable=False, default="idle")
+    finalization_payload = Column(JSON, nullable=True)
+    final_report = Column(JSON, nullable=True)
+    retention_expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class HonslaRecordingSection(Base):
+    """Audio-free durable idempotency record for one Honsla recording section."""
+
+    __tablename__ = "honsla_recording_sections"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_section_id", name="uq_honsla_section_session_client"),
+        Index(
+            "uq_honsla_section_processing_session",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status = 'processing'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    client_section_id = Column(String(128), nullable=False)
+    request_sha256 = Column(String(64), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    claim_token = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    canonical_transcript = Column(Text, nullable=True)
+    local_metrics = Column(JSON, nullable=True)
+    pronunciation_evidence = Column(JSON, nullable=True)
+    provider_status = Column(JSON, nullable=True)
+    replay_response = Column(JSON, nullable=True)
+    safe_error = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class HonslaScriptOperation(Base):
+    """Durable, replay-safe generated-script request state without raw prompts."""
+
+    __tablename__ = "honsla_script_operations"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_operation_id", name="uq_honsla_script_operation_session_client"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    client_operation_id = Column(String(128), nullable=False)
+    brief_sha256 = Column(String(64), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    claim_token = Column(String(64), nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True)
+    provider_status = Column(JSON, nullable=True)
+    replay_response = Column(JSON, nullable=True)
+    safe_error = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class TarkTurn(Base):
+    """Durable idempotency and lease record for one Tark speech submission."""
+
+    __tablename__ = "tark_turns"
+    __table_args__ = (
+        UniqueConstraint("session_id", "client_turn_id", name="uq_tark_turn_session_client"),
+        Index(
+            "uq_tark_turn_processing_session",
+            "session_id",
+            unique=True,
+            sqlite_where=text("status = 'processing'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    client_turn_id = Column(String(128), nullable=False)
+    request_hash = Column(String(64), nullable=False)
+    turn_kind = Column(String(20), nullable=False)
+    status = Column(String(20), nullable=False, default="pending")
+    claim_token = Column(String(64), nullable=True)
+    base_state_version = Column(Integer, nullable=True)
+    lease_expires_at = Column(DateTime, nullable=True)
+    response = Column(JSON, nullable=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class DialogueSessionState(Base):
+    """Durable state for one conversation, confidence, or social dialogue.
+
+    Development-only: production dialogue state lives in the owner-scoped
+    DynamoDB session record. This table keeps the local SQLite adapter equally
+    restart-safe so behavior does not diverge between backends.
+    """
+
+    __tablename__ = "dialogue_session_states"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(Integer, ForeignKey("sessions.id"), unique=True, nullable=False, index=True)
+    mode = Column(String(30), nullable=False)
+    schema_version = Column(Integer, nullable=False, default=1)
+    state = Column(JSON, default=dict)
+    transcript = Column(JSON, default=list)
+    finalization_payload = Column(JSON, nullable=True)
+    final_report = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

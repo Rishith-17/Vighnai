@@ -10,15 +10,19 @@
 
 import { useRef, useEffect, useState } from "react";
 import { useRealtimeConversation, ConversationState } from "../hooks/useRealtimeConversation";
-import { ModeIntro, MODE_INTROS, MODE_ACCENTS } from "./ModeIntro";
+import { MODE_REGISTRY, type ConversationalModeId } from "../modes";
+import { trackTelemetry, type SessionStartSource } from "../telemetry";
+import { ModeIntro } from "./ModeIntro";
+import { SessionActivityVisual } from "./SessionActivityVisual";
 
 interface ConversationViewProps {
-  sessionId: number | null;
-  mode: string;
+  sessionId: number | string | null;
+  mode: ConversationalModeId;
+  launchSource: SessionStartSource;
   onEnd: () => void;
 }
 
-export function ConversationView({ sessionId, mode, onEnd }: ConversationViewProps) {
+export function ConversationView({ sessionId, mode, launchSource, onEnd }: ConversationViewProps) {
   const { state, transcript, audioLevel, error, start, stop } = useRealtimeConversation({
     sessionId,
     mode,
@@ -39,17 +43,19 @@ export function ConversationView({ sessionId, mode, onEnd }: ConversationViewPro
     onEnd();
   }
 
-  const modeLabel = mode === "interview" ? "Interview" : mode === "confidence" ? "Confidence" : "Conversation";
+  const modeDefinition = MODE_REGISTRY[mode];
 
   // Intro / "how it works" screen first.
   if (showIntro) {
-    const introKey = mode === "interview" ? "interview" : mode === "confidence" ? "confidence" : "conversation";
     return (
       <ModeIntro
-        content={MODE_INTROS[introKey]}
-        accent={MODE_ACCENTS[introKey]}
+        content={modeDefinition.intro}
+        accent={modeDefinition.accent}
         onExit={onEnd}
         onStart={() => {
+          if (sessionId !== null) {
+            void trackTelemetry({ event_name: "session_started", mode, source: launchSource });
+          }
           setShowIntro(false);
           start();
         }}
@@ -64,7 +70,7 @@ export function ConversationView({ sessionId, mode, onEnd }: ConversationViewPro
       {/* Header */}
       <div className="live-header">
         <div className="live-header-left">
-          <h2>{modeLabel}</h2>
+          <h2>{modeDefinition.label}</h2>
           <StatusIndicator state={state} />
         </div>
         <button className="end-btn" onClick={handleEnd}>End Session</button>
@@ -85,16 +91,14 @@ export function ConversationView({ sessionId, mode, onEnd }: ConversationViewPro
 
       {/* Center stage — the live orb is always the focal point */}
       <div className={`live-stage ${hasTranscript ? "compact" : ""}`}>
-        <div className={`live-orb-wrap ${state}`}>
-          <span className="live-orb-ring" />
-          <span className="live-orb-ring ring2" />
-          <div
-            className="live-orb"
-            style={{ transform: `scale(${1 + audioLevel * 0.7})` }}
-          >
-            <div className="orb-inner" />
-          </div>
-        </div>
+        <SessionActivityVisual
+          mode={mode}
+          state={state}
+          audioLevel={audioLevel}
+          presentation="stage"
+          gain={0.7}
+          inactiveOpacity={1}
+        />
         <span className="live-stage-label">
           {state === "idle" && "Getting ready…"}
           {state === "listening" && "Listening — start speaking"}

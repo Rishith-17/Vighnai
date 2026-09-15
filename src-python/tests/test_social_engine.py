@@ -106,9 +106,16 @@ def test_roleplay_flow_and_report(db):
     assert start["scenario_key"] == "date"
     assert start["opening_message"]
 
-    r = engine.send_message("I'm great! You look lovely tonight.")
+    from tests._evidence import LONG_SPEECH
+    r = engine.send_message(LONG_SPEECH)
     assert "response_text" in r
-    engine.send_message("I actually love hiking on weekends — you?")
+    social_turn = (
+        "I enjoy thoughtful conversations and learning what other people care about. "
+        "I would also share a related experience, ask a genuine follow-up question, "
+        "and keep the exchange balanced rather than turning it into an interview."
+    )
+    for _ in range(5):
+        engine.send_message(social_turn)
 
     report = engine.end()
     assert report["overall_score"] == 61
@@ -327,8 +334,14 @@ def test_send_message_returns_engagement_and_mood(db):
 
 def test_end_returns_moments_skills_objective_challenge(db):
     engine = SocialEngine(db, llm=RehearsalLLM())
+    from tests._evidence import LONG_SPEECH
     engine.start_roleplay("cafe", difficulty=3)
-    engine.send_message("Hi! I'm new here — what got you into this place?")
+    engine.send_message(LONG_SPEECH)
+    for index in range(5):
+        engine.send_message(
+            f"This is meaningful social response {index + 1}. I am sharing a real detail, "
+            "responding to the other person, and asking a balanced follow-up question."
+        )
     report = engine.end()
     assert len(report["moments"]) == 2
     assert report["moments"][0]["type"] == "great"

@@ -33,7 +33,8 @@ class ScriptedLLM:
         return json.dumps({
             "category_scores": {
                 "resume_relevance": 62, "structure_star": 48, "technical_depth": 55,
-                "communication": 60, "confidence": 50, "professionalism": 70,
+                "communication": 60, "grammar": 60, "pronunciation": 60, "pace": 58,
+                "confidence": 50, "professionalism": 70,
             },
             "overall_score": 57,
             "top_actions": ["Use STAR", "Add metrics", "Be concise"],
@@ -89,11 +90,21 @@ def test_interview_flow_and_scoring(db):
     engine = ResumeInterviewEngine(db, llm=ScriptedLLM())
     engine.start_from_resume(artifact.id)
 
-    # A few answers advance phases
-    r1 = engine.send_message("I led the API design and built the core service.")
+    # A few substantive answers advance phases and clear the evidence threshold.
+    long_answer = (
+        "I led the API design and built the core payments service end to end. "
+        "I owned the schema design, the idempotency keys, and the retry logic, "
+        "and I worked closely with the platform team to make sure our throughput "
+        "targets were met under real production traffic. When we hit database "
+        "contention I introduced connection pooling and a read replica, which "
+        "brought our latency down substantially and kept the error rate stable. "
+        "I also mentored two junior engineers through that migration."
+    )
+    r1 = engine.send_message(long_answer)
     assert "response_text" in r1
-    engine.send_message("We handled 10k requests per second.")
-    engine.send_message("The main challenge was database contention.")
+    for _ in range(9):
+        engine.send_message(long_answer)
+    assert engine.current_phase == "closing"
 
     report = engine.end()
     assert report["overall_score"] == 57

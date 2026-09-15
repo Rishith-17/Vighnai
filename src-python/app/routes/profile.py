@@ -1,105 +1,111 @@
-"""
-Profile, Onboarding, and Settings API routes.
-"""
+"""Owner-scoped profile, onboarding, and learning-summary routes."""
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
-from sqlalchemy.orm import Session as DBSession
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
-from app.database import get_db
-from app.repositories import ProfileRepository
-from app.engines.memory import MemoryManager
+from app.owner_persistence import (
+    MAX_PRACTICE_MINUTES,
+    OwnerPersistence,
+    OwnerPersistenceError,
+    get_owner_persistence,
+)
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
-# ── Onboarding ──
-
-
 class OnboardingRequest(BaseModel):
-    name: str
-    career_goal: str = ""
-    target_role: str = ""
-    current_english_level: str = "intermediate"
-    main_goals: list[str] = []
-    preferred_practice_duration: int = 15
-
-
-@router.post("/onboarding")
-def complete_onboarding(request: OnboardingRequest, db: DBSession = Depends(get_db)):
-    """
-    Complete the initial onboarding wizard.
-    Saves basic profile info so the coach can start personalized from day one.
-    """
-    ProfileRepository.update(
-        db,
-        name=request.name,
-        career_goal=request.career_goal,
-        target_role=request.target_role,
-        current_english_level=request.current_english_level,
-        main_goals=request.main_goals,
-        preferred_practice_duration=request.preferred_practice_duration,
-        onboarding_completed=True,
-    )
-
-    return {"status": "ok", "message": f"Welcome, {request.name}! Your coach is ready."}
-
-
-# ── Profile View/Edit ──
-
-
-@router.get("")
-def get_profile(db: DBSession = Depends(get_db)):
-    """Get the full user profile."""
-    profile = ProfileRepository.ensure_exists(db)
-    return {
-        "name": profile.name,
-        "education": profile.education,
-        "career_goal": profile.career_goal,
-        "target_role": profile.target_role,
-        "current_english_level": profile.current_english_level,
-        "main_goals": profile.main_goals,
-        "interview_goals": profile.interview_goals,
-        "public_speaking_goals": profile.public_speaking_goals,
-        "strengths": profile.strengths,
-        "weaknesses": profile.weaknesses,
-        "common_grammar_mistakes": profile.common_grammar_mistakes,
-        "frequent_filler_words": profile.frequent_filler_words,
-        "interests": profile.interests,
-        "preferred_practice_duration": profile.preferred_practice_duration,
-        "onboarding_completed": profile.onboarding_completed,
-    }
+    name: str = Field(min_length=1, max_length=120)
+    career_goal: str = Field(default="", max_length=300)
+    target_role: str = Field(default="", max_length=200)
+    current_english_level: str = Field(default="intermediate", max_length=40)
+    main_goals: list[str] = Field(default_factory=list, max_length=10)
+    preferred_practice_duration: int = Field(default=15, ge=1, le=MAX_PRACTICE_MINUTES)
 
 
 class ProfileUpdateRequest(BaseModel):
-    name: Optional[str] = None
-    education: Optional[str] = None
-    career_goal: Optional[str] = None
-    target_role: Optional[str] = None
-    current_english_level: Optional[str] = None
-    main_goals: Optional[list[str]] = None
-    interests: Optional[list[str]] = None
-    preferred_practice_duration: Optional[int] = None
+    name: Optional[str] = Field(default=None, max_length=120)
+    education: Optional[str] = Field(default=None, max_length=300)
+    career_goal: Optional[str] = Field(default=None, max_length=300)
+    target_role: Optional[str] = Field(default=None, max_length=200)
+    current_english_level: Optional[str] = Field(default=None, max_length=40)
+    main_goals: Optional[list[str]] = Field(default=None, max_length=10)
+    interests: Optional[list[str]] = Field(default=None, max_length=20)
+    preferred_practice_duration: Optional[int] = Field(default=None, ge=1, le=MAX_PRACTICE_MINUTES)
+
+
+@router.post("/onboarding")
+def complete_onboarding(
+    request: OnboardingRequest,
+    persistence: OwnerPersistence = Depends(get_owner_persistence),
+):
+    """Save the caller's own onboarding answers so coaching starts personalized."""
+    try:
+        persistence.update_profile({**request.model_dump(), "onboarding_completed": True})
+    except OwnerPersistenceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "ok", "message": f"Welcome, {request.name.strip()}! Your coach is ready."}
+
+
+@router.get("")
+def get_profile(persistence: OwnerPersistence = Depends(get_owner_persistence)):
+    """Return only the calling owner's profile."""
+    values = persistence.get_profile().values
+    return {
+        "name": values.get("name") or "",
+        "education": values.get("education") or "",
+        "career_goal": values.get("career_goal") or "",
+        "target_role": values.get("target_role") or "",
+        "current_english_level": values.get("current_english_level") or "intermediate",
+        "main_goals": values.get("main_goals") or [],
+        "interview_goals": values.get("interview_goals") or [],
+        "public_speaking_goals": values.get("public_speaking_goals") or [],
+        "strengths": values.get("strengths") or [],
+        "weaknesses": values.get("weaknesses") or [],
+        "common_grammar_mistakes": values.get("common_grammar_mistakes") or [],
+        "frequent_filler_words": values.get("frequent_filler_words") or [],
+        "interests": values.get("interests") or [],
+        "preferred_practice_duration": values.get("preferred_practice_duration") or 15,
+        "onboarding_completed": bool(values.get("onboarding_completed")),
+    }
 
 
 @router.patch("")
-def update_profile(request: ProfileUpdateRequest, db: DBSession = Depends(get_db)):
-    """Update specific profile fields."""
-    updates = {k: v for k, v in request.model_dump().items() if v is not None}
-    if not updates:
+def update_profile(
+    request: ProfileUpdateRequest,
+    persistence: OwnerPersistence = Depends(get_owner_persistence),
+):
+    """Update only the calling owner's profile fields."""
+    try:
+        updated = persistence.update_profile(request.model_dump(exclude_none=True))
+    except OwnerPersistenceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not updated:
         return {"status": "no_changes"}
-
-    ProfileRepository.update(db, **updates)
-    return {"status": "ok", "updated_fields": list(updates.keys())}
-
-
-# ── Learning Summary ──
+    return {"status": "ok", "updated_fields": sorted(updated)}
 
 
 @router.get("/learning")
-def get_learning_summary(db: DBSession = Depends(get_db)):
-    """Get what the coach has learned about the user."""
-    manager = MemoryManager(db)
-    return manager.get_learning_summary()
+def get_learning_summary(persistence: OwnerPersistence = Depends(get_owner_persistence)):
+    """Summarize what the coach has learned about this owner only."""
+    values = persistence.get_profile().values
+    return {
+        "profile": {
+            "name": values.get("name") or "",
+            "level": values.get("current_english_level") or "intermediate",
+            "weaknesses": values.get("weaknesses") or [],
+            "strengths": values.get("strengths") or [],
+            "filler_words": values.get("frequent_filler_words") or [],
+        },
+        "observations": persistence.learning_observations(limit=10),
+        "recurring_mistakes": [
+            {
+                "text": mistake["text"],
+                "correction": mistake["correction"],
+                "frequency": mistake["frequency"],
+            }
+            for mistake in persistence.recurring_mistakes(min_frequency=2, limit=5)
+        ],
+        "skill_scores": persistence.latest_skill_scores(),
+    }

@@ -23,12 +23,16 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session as DBSession
 
 from app.llm_client import LLMClient
-from app.repositories import SessionRepository, DocumentArtifactRepository
+from app.repositories import (
+    SessionRepository,
+    DocumentArtifactRepository,
+    require_report_eligibility,
+)
 from app.engines.strict_scorer import StrictScorer, StrictScore
 
 
@@ -74,12 +78,18 @@ class PresentationEngine:
     Manages a presentation practice session: plan → silent delivery → Q&A → score.
     """
 
-    def __init__(self, db: DBSession, llm: Optional[LLMClient] = None):
-        self.db = db
+    MINIMUM_TURNS = 1
+
+    def __init__(self, db: DBSession | Any, llm: Optional[LLMClient] = None):
+        # A raw SQLAlchemy session is accepted for local development and tests;
+        # production routes inject owner-scoped dialogue persistence.
+        self.persistence = None if isinstance(db, DBSession) else db
+        self.db: DBSession | None = db if isinstance(db, DBSession) else getattr(db, "scorer_db", None)
         self.llm = llm or LLMClient()
 
-        self._session_id: Optional[int] = None
-        self._artifact_id: Optional[int] = None
+        self._topic: str = ""
+        self._session_id: Optional[int | str] = None
+        self._artifact_id: Optional[int | str] = None
         self._slides: list[dict] = []          # slides in scope
         self._all_slides: list[dict] = []       # full deck (for reference)
         self._mode: str = "full"                 # "slide" or "full"
@@ -98,23 +108,25 @@ class PresentationEngine:
 
     def start_from_document(
         self,
-        artifact_id: int,
+        artifact_id: int | str,
         mode: str = "full",
+        slide_indices: Optional[list[int]] = None,
         slide_index: Optional[int] = None,
+        artifact: Optional[dict] = None,
     ) -> dict:
-        """
-        Start a presentation session from an uploaded document artifact.
+        """Start a presentation session scoped to the whole deck or selected slides.
 
-        Args:
-            artifact_id: DocumentArtifact id (must be a parsed presentation)
-            mode: "slide" (single slide) or "full" (whole deck)
-            slide_index: 1-based slide number when mode == "slide"
+        ``slide_indices`` contains the 1-based slide numbers chosen in the UI.
+        The selected scope is used consistently for the plan, Q&A, and scoring.
+        The caller supplies ``artifact`` when documents are owner-scoped, so this
+        engine never reads another owner's deck.
         """
-        artifact = DocumentArtifactRepository.get(self.db, artifact_id)
-        if not artifact or artifact.doc_type != "presentation":
-            raise ValueError("No presentation document found for the given id.")
-
-        parsed = artifact.parsed_content or {}
+        if artifact is None:
+            row = DocumentArtifactRepository.get(self.db, int(artifact_id))
+            if not row or row.doc_type != "presentation":
+                raise ValueError("No presentation document found for the given id.")
+            artifact = {"parsed_content": row.parsed_content or {}}
+        parsed = dict(artifact.get("parsed_content") or {})
         self._all_slides = parsed.get("slides", [])
         if not self._all_slides:
             raise ValueError("The presentation has no slides.")
@@ -122,31 +134,41 @@ class PresentationEngine:
         self._mode = mode
         self._artifact_id = artifact_id
 
-        # Determine slides in scope
-        if mode == "slide":
-            if slide_index is None:
-                raise ValueError("slide_index is required when mode is 'slide'.")
-            match = [s for s in self._all_slides if s.get("index") == slide_index]
-            if not match:
-                raise ValueError(f"Slide {slide_index} not found.")
-            self._slides = match
-            topic = f"Presentation: {parsed.get('filename', 'deck')} — slide {slide_index}"
-        else:
+        # Determine slides in scope. A custom selection can contain one or many
+        # slides, but is always ordered by the original deck order.
+        if mode in {"slides", "slide"}:
+            requested = sorted(set(slide_indices or ([slide_index] if slide_index is not None else [])))
+            if not requested:
+                raise ValueError("Select at least one slide to begin rehearsal.")
+            available = {slide.get("index") for slide in self._all_slides}
+            missing = [index for index in requested if index not in available]
+            if missing:
+                raise ValueError(f"Slide {missing[0]} not found.")
+            self._slides = [slide for slide in self._all_slides if slide.get("index") in requested]
+            label = "slide" if len(requested) == 1 else "slides"
+            topic = f"Presentation: {parsed.get('filename', 'deck')} — {label} {', '.join(map(str, requested))}"
+        elif mode == "full":
             self._slides = self._all_slides
             topic = f"Presentation: {parsed.get('filename', 'deck')} — full deck"
+        else:
+            raise ValueError("mode must be 'full' or 'slides'.")
 
-        # Create the session and attach the artifact
-        session = SessionRepository.create(
-            self.db,
-            session_type="presentation",
-            topic=topic,
-            difficulty_level=3,
-        )
-        self._session_id = session.id
-        DocumentArtifactRepository.attach_session(self.db, artifact_id, session.id)
-
-        # Generate a short delivery plan
+        self._topic = topic
+        # Generate a short delivery plan before the session exists so a failed
+        # plan never leaves an empty session behind.
         plan = self._generate_plan()
+        self._plan = plan
+
+        if self.persistence is not None:
+            self._session_id = self.persistence.create(
+                title=topic, difficulty=3, state=self.snapshot()
+            )
+        else:
+            session = SessionRepository.create(
+                self.db, session_type="presentation", topic=topic, difficulty_level=3
+            )
+            self._session_id = session.id
+            DocumentArtifactRepository.attach_session(self.db, int(artifact_id), session.id)
 
         return {
             "session_id": self._session_id,
@@ -155,6 +177,51 @@ class PresentationEngine:
             "total_slides": len(self._all_slides),
             "plan": plan,
         }
+
+    def snapshot(self) -> dict:
+        """Return the durable state needed to resume this rehearsal elsewhere."""
+        return {
+            "schema_version": 1,
+            "mode_kind": "presentation",
+            "topic": self._topic,
+            "artifact_id": self._artifact_id,
+            "presentation_mode": self._mode,
+            "slides": self._slides,
+            "all_slides": self._all_slides,
+            "plan": getattr(self, "_plan", {}),
+            "delivery_parts": self._delivery_parts,
+            "qa_questions": self._qa_questions,
+            "qa_answers": self._qa_answers,
+            "qa_index": self._qa_index,
+            "metrics": self._agg.to_dict(),
+            "transcript": list(self._transcript),
+        }
+
+    @classmethod
+    def rehydrate(cls, persistence: Any, session_id: str | int, llm: Optional[LLMClient] = None) -> "PresentationEngine":
+        """Rebuild a presentation rehearsal from durable owner-scoped state."""
+        from app.speech_analysis import SpeechMetrics
+
+        snapshot = persistence.load(session_id)
+        state = snapshot.state
+        engine = cls(persistence, llm=llm)
+        engine._session_id = snapshot.session_id
+        engine._topic = str(state.get("topic") or "")
+        engine._artifact_id = state.get("artifact_id")
+        engine._mode = str(state.get("presentation_mode") or "full")
+        engine._slides = [dict(item) for item in state.get("slides") or []]
+        engine._all_slides = [dict(item) for item in state.get("all_slides") or []]
+        engine._plan = dict(state.get("plan") or {})
+        engine._delivery_parts = [str(item) for item in state.get("delivery_parts") or []]
+        engine._qa_questions = [str(item) for item in state.get("qa_questions") or []]
+        engine._qa_answers = [dict(item) for item in state.get("qa_answers") or []]
+        engine._qa_index = int(state.get("qa_index") or 0)
+        engine._transcript = [dict(entry) for entry in snapshot.transcript]
+        engine._agg = SpeechMetrics()
+        for key, value in dict(state.get("metrics") or {}).items():
+            if hasattr(engine._agg, key):
+                setattr(engine._agg, key, value)
+        return engine
 
     def add_delivery(self, user_text: str, audio_bytes: Optional[bytes] = None, src_ext: str = "webm") -> dict:
         """
@@ -272,27 +339,86 @@ class PresentationEngine:
         }
 
     def finish(self) -> dict:
-        """
-        Score the presentation strictly and finalize the session.
-        """
-        # Save transcript
-        if self._session_id:
-            SessionRepository.complete(self.db, self._session_id, self._transcript)
-
+        """Score first, then mark this attempt complete only on success."""
         self._finalize_metrics()
+        metrics = self._agg.to_dict()
+        duration = float(metrics.get("duration_seconds") or 0.0)
 
-        scorer = StrictScorer(self.db, self.llm)
-        score: StrictScore = scorer.score_presentation(
+        if self.persistence is None:
+            require_report_eligibility(
+                self._transcript,
+                speaking_duration_seconds=duration,
+                minimum_turns=self.MINIMUM_TURNS,
+            )
+            report = self._score_report(metrics)
+            if self._session_id:
+                SessionRepository.complete(
+                    self.db,
+                    self._session_id,
+                    self._transcript,
+                    speaking_duration_seconds=duration,
+                    minimum_turns=self.MINIMUM_TURNS,
+                )
+            return report
+
+        claim = self.persistence.claim_finalization(self._session_id)
+        if claim.is_replay:
+            return dict(claim.replay_response or {})
+        try:
+            checkpoint = dict(claim.state.get("finalization_payload") or {})
+            if checkpoint:
+                report = checkpoint
+            else:
+                with self.persistence.heartbeat(self._session_id, claim):
+                    report = self._score_report(metrics)
+                # Persist the paid score before final effects so a retry never
+                # charges the scoring model twice.
+                checkpoint_state = self.snapshot()
+                checkpoint_state["finalization_status"] = "processing"
+                checkpoint_state["finalization_payload"] = report
+                self.persistence.checkpoint_finalization(self._session_id, claim, checkpoint_state)
+            return self.persistence.finalize(
+                self._session_id,
+                claim,
+                self.snapshot(),
+                report,
+                transcript=self._transcript,
+                minimum_turns=self.MINIMUM_TURNS,
+                speaking_duration_seconds=duration,
+            )
+        except Exception:
+            self.persistence.release_finalization(self._session_id, claim)
+            raise
+
+    def abandon(self) -> dict:
+        """Close an unfinished rehearsal without a report or progress credit."""
+        if not self._session_id:
+            raise RuntimeError("Presentation not started.")
+        if self.persistence is None:
+            session = SessionRepository.abandon(self.db, self._session_id, self._transcript)
+            return {
+                "session_id": self._session_id,
+                "status": session.status if session else "abandoned",
+                "report": None,
+            }
+        return self.persistence.abandon(self._session_id)
+
+    def _score_report(self, metrics: dict) -> dict:
+        """Produce the strict report without writing durable side effects."""
+        score: StrictScore = StrictScorer(
+            self.persistence.scorer_db if self.persistence is not None else self.db,
+            self.llm,
+        ).score_presentation(
             session_id=self._session_id,
             slides_summary=self._slides_summary(),
-            delivery_text=self._delivery_text() or "(no delivery captured)",
+            delivery_text=self._delivery_text(),
             qa_text=self._qa_text(),
             metrics_block=self._agg.summary_for_prompt(),
-            metrics=self._agg.to_dict(),
+            metrics=metrics,
+            persist=self.persistence is None,
         )
-
         return {
-            "session_id": self._session_id,
+            "session_id": str(self._session_id),
             "mode": "presentation",
             "overall_score": score.overall_score,
             "category_scores": score.category_scores,
@@ -369,7 +495,7 @@ class PresentationEngine:
 
     def _qa_text(self) -> str:
         if not self._qa_answers:
-            return "(no Q&A)"
+            return ""
         lines = []
         for qa in self._qa_answers:
             lines.append(f"Q: {qa['question']}\nA: {qa['answer']}")

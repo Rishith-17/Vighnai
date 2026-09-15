@@ -88,16 +88,19 @@ class SessionAnalyzer:
     Stores results in the database and updates skill scores.
     """
 
-    def __init__(self, db: DBSession, llm: Optional[LLMClient] = None):
+    def __init__(self, db: Optional[DBSession], llm: Optional[LLMClient] = None):
+        # `db` is None in owner-scoped mode: the caller owns persistence and
+        # passes persist=False so this engine performs pure analysis.
         self.db = db
         self.llm = llm or LLMClient()
 
     def analyze(
         self,
-        session_id: int,
+        session_id: int | str,
         transcript: list[dict],
         session_type: str = "conversation",
         english_level: str = "intermediate",
+        persist: bool = True,
     ) -> SessionFeedback:
         """
         Analyze a session transcript and return structured feedback.
@@ -150,8 +153,8 @@ class SessionAnalyzer:
             recommended_next_practice=analysis.get("recommended_next_practice", ""),
         )
 
-        # Persist to database
-        self._save_feedback(feedback, session_id)
+        if persist:
+            self._save_feedback(feedback, session_id)
 
         return feedback
 

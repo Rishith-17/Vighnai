@@ -65,15 +65,26 @@ def test_full_defense_flow(db):
     assert start["project_title"] == "PayFlow"
     assert start["opening_message"]
 
-    engine.add_presentation("PayFlow is a payments API that cut latency by 40 percent.")
+    from tests._evidence import LONG_SPEECH
+    engine.add_presentation(LONG_SPEECH)
 
     q = engine.begin_grill()
     assert q["question"]
-    assert q["total_questions"] == 3
+    assert q["total_questions"] == 11  # Bounded maximum, not a fixed requirement.
+    assert q["defense_stage"] == "main"
 
-    r = engine.answer("We used an event-driven design for throughput.")
-    assert "question" in r
-    assert "grill_complete" in r
+    response = None
+    for _ in range(11):
+        response = engine.answer(
+            "I personally designed the event-driven architecture and chose it over the "
+            "simpler synchronous alternative after measuring latency and throughput. The "
+            "trade-off is added operational complexity, our result was forty percent lower "
+            "tail latency, and the biggest current limitation is incomplete load testing."
+        )
+        if response["grill_complete"]:
+            break
+    assert response is not None
+    assert response["grill_complete"] is True
 
     report = engine.finish()
     assert report["overall_score"] == 55

@@ -14,12 +14,15 @@ src-python/__pycache__/
 src-python/**/__pycache__/
 src-python/*.egg-info/
 src-python/data/
+/data/
 *.pyc
 *.pyo
 
-# Environment variables (contains secrets)
+# Environment variables (contains secrets or machine-specific configuration)
 src-python/.env
 .env
+.env.local
+.env.*.local
 
 # IDE
 .vscode/

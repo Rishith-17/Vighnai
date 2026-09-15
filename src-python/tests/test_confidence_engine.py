@@ -126,9 +126,10 @@ class TestEvaluateAttempt:
 
 class TestConfidenceEnd:
     def test_end_session_returns_summary(self, engine, mock_llm):
+        from tests._evidence import LONG_SPEECH
         engine.start_session()
-        engine.evaluate_attempt("Attempt 1")
-        engine.evaluate_attempt("Attempt 2")
+        engine.evaluate_attempt(LONG_SPEECH)
+        engine.evaluate_attempt(LONG_SPEECH)
         result = engine.end_session()
         assert result["session_id"] is not None
         assert result["total_attempts"] == 2

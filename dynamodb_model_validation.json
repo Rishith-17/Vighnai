@@ -1,0 +1,125 @@
+{
+  "status": "passed",
+  "endpoint": "http://127.0.0.1:8765",
+  "table_count": 1,
+  "seed_item_count": 17,
+  "access_pattern_count": 22,
+  "access_patterns": [
+    {
+      "pattern": "AP1",
+      "operation": "PutItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP2",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP3",
+      "operation": "UpdateItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP4",
+      "operation": "TransactWriteItems",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP5a",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP5b",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP6",
+      "operation": "Query",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP7",
+      "operation": "PutItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP8",
+      "operation": "TransactWriteItems",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP9",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP10",
+      "operation": "TransactWriteItems",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP11",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP12a",
+      "operation": "BatchGetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP12b",
+      "operation": "Query",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP13a",
+      "operation": "UpdateItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP13b",
+      "operation": "UpdateItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP13c",
+      "operation": "UpdateItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP14a",
+      "operation": "GetItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP14b",
+      "operation": "UpdateItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP15",
+      "operation": "PutItem",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP16a",
+      "operation": "Query",
+      "status": "passed"
+    },
+    {
+      "pattern": "AP16b",
+      "operation": "BatchWriteItem",
+      "status": "passed"
+    }
+  ],
+  "assertions": {
+    "cross_user_exact_lookup": "not_found",
+    "canonical_finalization_report": "present",
+    "owner_batch_deletion_remaining_items": 0,
+    "secondary_indexes": 0
+  }
+}

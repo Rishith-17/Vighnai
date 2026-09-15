@@ -24,23 +24,27 @@ import {
   StrictReportData,
 } from "../api";
 import { useRealtimeVoice } from "../hooks/useRealtimeVoice";
+import type { SessionStartSource } from "../telemetry";
 import { speak, stopSpeaking } from "../lib/speak";
 import { StrictReportView } from "./StrictReportView";
 import { ModeIntro, MODE_INTROS, MODE_ACCENTS } from "./ModeIntro";
+import { SessionActivityVisual } from "./SessionActivityVisual";
 
 type Stage = "intro" | "choose" | "generate" | "upload" | "setup" | "delivery" | "qa" | "scoring" | "report";
 
 interface PresentationViewProps {
+  launchSource: SessionStartSource;
   onExit: () => void;
 }
 
-export function PresentationView({ onExit }: PresentationViewProps) {
+export function PresentationView({ launchSource, onExit }: PresentationViewProps) {
   const [stage, setStage] = useState<Stage>("intro");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [uploadData, setUploadData] = useState<PresentationUploadResponse | null>(null);
-  const [selectedSlide, setSelectedSlide] = useState<number | "full">("full");
+  const [practiceScope, setPracticeScope] = useState<"full" | "selected">("full");
+  const [selectedSlides, setSelectedSlides] = useState<number[]>([]);
   const [session, setSession] = useState<PresentationStartResponse | null>(null);
 
   // Content generation state
@@ -89,6 +93,34 @@ export function PresentationView({ onExit }: PresentationViewProps) {
     }
   }
 
+  function handleSelectSlide(slideIndex: number) {
+    setPracticeScope("selected");
+    setSelectedSlides((current) => (
+      current.includes(slideIndex)
+        ? current.filter((index) => index !== slideIndex)
+        : [...current, slideIndex].sort((a, b) => a - b)
+    ));
+  }
+
+  function chooseFullDeck() {
+    setPracticeScope("full");
+  }
+
+  function chooseSelectedSlides() {
+    setPracticeScope("selected");
+  }
+
+  function selectAllSlides() {
+    if (!uploadData) return;
+    setPracticeScope("selected");
+    setSelectedSlides(uploadData.slides.map((slide) => slide.index));
+  }
+
+  function clearSlideSelection() {
+    setPracticeScope("selected");
+    setSelectedSlides([]);
+  }
+
   // ── Per-slide script help (from the uploaded slide's content) ──
   async function handleSlideHelp(slide: SlideInfo) {
     setScriptHelp((prev) => ({ ...prev, [slide.index]: { script: "", tips: [], loading: true } }));
@@ -107,11 +139,20 @@ export function PresentationView({ onExit }: PresentationViewProps) {
   // ── Start ──
   async function handleStart() {
     if (!uploadData) return;
+    if (practiceScope === "selected" && selectedSlides.length === 0) {
+      setError("Choose at least one slide, or switch to Full presentation.");
+      return;
+    }
+
     setError(null);
     try {
-      const mode = selectedSlide === "full" ? "full" : "slide";
-      const slideIndex = selectedSlide === "full" ? undefined : selectedSlide;
-      const s = await startPresentation(uploadData.artifact_id, mode, slideIndex);
+      const mode = practiceScope === "full" ? "full" : "slides";
+      const s = await startPresentation(
+        uploadData.artifact_id,
+        mode,
+        practiceScope === "selected" ? selectedSlides : undefined,
+        launchSource,
+      );
       setSession(s);
       setStage("delivery");
     } catch (err) {
@@ -228,6 +269,7 @@ export function PresentationView({ onExit }: PresentationViewProps) {
       <ModeIntro
         content={MODE_INTROS.presentation}
         accent={MODE_ACCENTS.presentation}
+        variant="presentation"
         onExit={onExit}
         onStart={() => setStage("upload")}
       />
@@ -235,9 +277,13 @@ export function PresentationView({ onExit }: PresentationViewProps) {
   }
 
   return (
-    <div className="doc-mode-view">
-      <div className="doc-mode-header">
-        <h2>Presentation Practice</h2>
+    <div className="doc-mode-view presentation-workspace">
+      <div className="doc-mode-header presentation-mode-header">
+        <span className="presentation-header-spacer" aria-hidden="true" />
+        <h2>
+          <span className="presentation-mode-name">Prastuti</span>
+          <span>Presentation rehearsal</span>
+        </h2>
         <button className="end-btn" onClick={onExit}>Exit</button>
       </div>
 
@@ -262,90 +308,140 @@ export function PresentationView({ onExit }: PresentationViewProps) {
         </div>
       )}
 
-      {/* Setup: choose slide/full + show slides */}
+      {/* Setup: rehearse the full deck or choose one or more focused slides. */}
       {stage === "setup" && uploadData && (
-        <div className="setup-panel">
-          <div className="setup-filebar">
-            <span className="file-ico">📊</span>
-            <span className="file-meta">
-              <span className="file-name">{uploadData.filename}</span>
-              <span className="file-sub">
-                {uploadData.slide_count} slide{uploadData.slide_count === 1 ? "" : "s"} · pick what to present
+        <div className="setup-panel presentation-setup-panel">
+          <div className="presentation-deck-summary">
+            <div className="setup-filebar">
+              <span className="file-ico">📊</span>
+              <span className="file-meta">
+                <span className="file-name">{uploadData.filename}</span>
+                <span className="file-sub">
+                  {uploadData.slide_count} slide{uploadData.slide_count === 1 ? "" : "s"} ready for rehearsal
+                </span>
               </span>
-            </span>
+            </div>
+            <p className="presentation-deck-note">Choose your rehearsal scope. Your plan, audience questions, and score will use only these slides.</p>
           </div>
 
-          <div className="scope-choice">
+          <div className="presentation-scope-grid" aria-label="Choose rehearsal scope">
             <button
-              className={`scope-btn ${selectedSlide === "full" ? "active" : ""}`}
-              onClick={() => setSelectedSlide("full")}
+              type="button"
+              className={`presentation-scope-card ${practiceScope === "full" ? "active" : ""}`}
+              onClick={chooseFullDeck}
+              aria-pressed={practiceScope === "full"}
             >
-              Full Deck
+              <span className="presentation-scope-icon" aria-hidden="true">◫</span>
+              <span className="presentation-scope-copy">
+                <strong>Full presentation</strong>
+                <small>Practice all {uploadData.slide_count} slides in sequence</small>
+              </span>
+              <span className="presentation-scope-check" aria-hidden="true">{practiceScope === "full" ? "✓" : ""}</span>
             </button>
-            <span className="scope-or">or pick one slide</span>
+            <button
+              type="button"
+              className={`presentation-scope-card ${practiceScope === "selected" ? "active" : ""}`}
+              onClick={chooseSelectedSlides}
+              aria-pressed={practiceScope === "selected"}
+            >
+              <span className="presentation-scope-icon" aria-hidden="true">◻</span>
+              <span className="presentation-scope-copy">
+                <strong>Select slides</strong>
+                <small>{selectedSlides.length ? `${selectedSlides.length} selected for focused practice` : "Choose one or more slides below"}</small>
+              </span>
+              <span className="presentation-scope-check" aria-hidden="true">{practiceScope === "selected" ? "✓" : ""}</span>
+            </button>
           </div>
+
+          <div className="presentation-slide-heading">
+            <div>
+              <p className="presentation-overline">{practiceScope === "full" ? "Full deck selected" : "Focused rehearsal"}</p>
+              <h3>{practiceScope === "full" ? "All slides are included" : "Pick the slides to rehearse"}</h3>
+            </div>
+            <div className="presentation-selection-actions">
+              <button type="button" onClick={selectAllSlides}>Select all</button>
+              <button type="button" onClick={clearSlideSelection} disabled={selectedSlides.length === 0}>Clear</button>
+            </div>
+          </div>
+
+          {practiceScope === "selected" && selectedSlides.length === 0 && (
+            <p className="presentation-empty-selection">Choose at least one slide to begin a focused rehearsal.</p>
+          )}
 
           <p className="slide-list-hint">
-            Tip: click "Get script for this slide" on any slide to see a suggested speaking script
-            you can practice with.
+            Select the slides you want to practice. You can also generate a faithful speaking script for any slide.
           </p>
 
-          <div className="slide-list">
-            {uploadData.slides.map((slide: SlideInfo) => (
-              <div
-                key={slide.index}
-                className={`slide-card ${selectedSlide === slide.index ? "active" : ""}`}
-              >
-                <div className="slide-card-main" onClick={() => setSelectedSlide(slide.index)}>
-                  <span className="slide-num">Slide {slide.index}</span>
-                  <span className="slide-title">{slide.title}</span>
-                  {slide.bullets.length > 0 && (
-                    <span className="slide-preview">{slide.bullets.slice(0, 2).join(" · ")}</span>
-                  )}
-                </div>
+          <div className="slide-list presentation-slide-list">
+            {uploadData.slides.map((slide: SlideInfo) => {
+              const isSelected = practiceScope === "selected" && selectedSlides.includes(slide.index);
+              return (
+                <article key={slide.index} className={`slide-card ${isSelected ? "active" : ""}`}>
+                  <button
+                    type="button"
+                    className="slide-card-main presentation-slide-select"
+                    onClick={() => handleSelectSlide(slide.index)}
+                    aria-pressed={isSelected}
+                  >
+                    <span className="slide-choice-indicator" aria-hidden="true">{isSelected ? "✓" : ""}</span>
+                    <span className="presentation-slide-copy">
+                      <span className="slide-num">Slide {slide.index}</span>
+                      <span className="slide-title">{slide.title}</span>
+                      {slide.bullets.length > 0 && (
+                        <span className="slide-preview">{slide.bullets.slice(0, 2).join(" · ")}</span>
+                      )}
+                    </span>
+                  </button>
 
-                <button
-                  className="slide-help-btn"
-                  onClick={() => handleSlideHelp(slide)}
-                  disabled={scriptHelp[slide.index]?.loading}
-                >
-                  {scriptHelp[slide.index]?.loading
-                    ? "Writing script..."
-                    : scriptHelp[slide.index]?.script
-                    ? "↻ Regenerate script"
-                    : "📝 Get script for this slide"}
-                </button>
+                  <button
+                    className="slide-help-btn"
+                    onClick={() => handleSlideHelp(slide)}
+                    disabled={scriptHelp[slide.index]?.loading}
+                  >
+                    {scriptHelp[slide.index]?.loading
+                      ? "Writing script..."
+                      : scriptHelp[slide.index]?.script
+                      ? "↻ Regenerate script"
+                      : "Get script for this slide"}
+                  </button>
 
-                {scriptHelp[slide.index]?.script && (
-                  <div className="slide-script">
-                    <div className="slide-script-head">
-                      <span className="slide-script-label">Suggested script to present this slide</span>
-                      <button
-                        className="slide-script-copy"
-                        onClick={() => navigator.clipboard?.writeText(scriptHelp[slide.index].script)}
-                      >
-                        Copy
-                      </button>
+                  {scriptHelp[slide.index]?.script && (
+                    <div className="slide-script">
+                      <div className="slide-script-head">
+                        <span className="slide-script-label">Suggested script to present this slide</span>
+                        <button
+                          className="slide-script-copy"
+                          onClick={() => navigator.clipboard?.writeText(scriptHelp[slide.index].script)}
+                        >
+                          Copy
+                        </button>
+                      </div>
+                      <p className="slide-script-text">{scriptHelp[slide.index].script}</p>
+                      {scriptHelp[slide.index].tips.length > 0 && (
+                        <ul className="slide-script-tips">
+                          {scriptHelp[slide.index].tips.map((t, i) => (
+                            <li key={i}>{t}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="slide-script-note">
+                        This is a suggestion to practice with — present it in your own words if you prefer.
+                      </p>
                     </div>
-                    <p className="slide-script-text">{scriptHelp[slide.index].script}</p>
-                    {scriptHelp[slide.index].tips.length > 0 && (
-                      <ul className="slide-script-tips">
-                        {scriptHelp[slide.index].tips.map((t, i) => (
-                          <li key={i}>{t}</li>
-                        ))}
-                      </ul>
-                    )}
-                    <p className="slide-script-note">
-                      This is a suggestion to practice with — present it in your own words if you prefer.
-                    </p>
-                  </div>
-                )}
-              </div>
-            ))}
+                  )}
+                </article>
+              );
+            })}
           </div>
 
-          <button className="primary-btn" onClick={handleStart}>
-            {selectedSlide === "full" ? "Present Full Deck" : `Present Slide ${selectedSlide}`}
+          <button
+            className="primary-btn presentation-start-btn"
+            onClick={handleStart}
+            disabled={practiceScope === "selected" && selectedSlides.length === 0}
+          >
+            {practiceScope === "full"
+              ? `Practice full presentation · ${uploadData.slide_count} slides`
+              : `Practice ${selectedSlides.length} selected slide${selectedSlides.length === 1 ? "" : "s"}`}
           </button>
         </div>
       )}
@@ -380,15 +476,12 @@ export function PresentationView({ onExit }: PresentationViewProps) {
 
           {/* Hands-free live orb (mic stays open, VAD captures segments) */}
           <div className="live-indicator">
-            <div
-              className="live-orb"
-              style={{
-                transform: `scale(${1 + delivery.audioLevel * 0.8})`,
-                opacity: delivery.state === "recording" ? 1 : 0.55,
-              }}
-            >
-              <div className="orb-inner" />
-            </div>
+            <SessionActivityVisual
+              mode="presentation"
+              state={delivery.state}
+              audioLevel={delivery.audioLevel}
+              inactiveOpacity={0.55}
+            />
             <span className="live-label">
               {delivery.state === "recording" && "Hearing you..."}
               {delivery.state === "listening" && "Listening..."}
@@ -421,15 +514,12 @@ export function PresentationView({ onExit }: PresentationViewProps) {
 
           {/* Hands-free: question is spoken, then mic auto-listens for your answer */}
           <div className="live-indicator">
-            <div
-              className="live-orb"
-              style={{
-                transform: `scale(${1 + qa.audioLevel * 0.8})`,
-                opacity: qa.state === "recording" ? 1 : 0.55,
-              }}
-            >
-              <div className="orb-inner" />
-            </div>
+            <SessionActivityVisual
+              mode="presentation"
+              state={qa.state}
+              audioLevel={qa.audioLevel}
+              inactiveOpacity={0.55}
+            />
             <span className="live-label">
               {qa.state === "recording" && "Hearing you..."}
               {qa.state === "listening" && "Listening..."}

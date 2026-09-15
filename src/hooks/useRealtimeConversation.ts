@@ -11,7 +11,8 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from "react";
-import { sendAudioMessage, ConversationResponse } from "../api";
+import { sendAudioMessage, type AdaptiveInterviewMessageResponse, type ConversationResponse } from "../api";
+import type { ConversationalModeId } from "../modes";
 import { speak } from "../lib/speak";
 
 export type ConversationState = 
@@ -29,10 +30,12 @@ export interface TranscriptEntry {
 }
 
 interface UseRealtimeConversationOptions {
-  sessionId: number | null;
-  mode: string;
+  sessionId: number | string | null;
+  mode: ConversationalModeId;
   silenceThreshold?: number;  // ms of silence before sending (default 1500)
   minRecordingTime?: number;  // minimum ms to record (default 500)
+  interviewAccessToken?: string;
+  onResponse?: (response: ConversationResponse | AdaptiveInterviewMessageResponse) => void;
 }
 
 interface UseRealtimeConversationReturn {
@@ -44,11 +47,17 @@ interface UseRealtimeConversationReturn {
   stop: () => void;
 }
 
+export function shouldSubmitStoppedRecording(mode: ConversationalModeId, isActive: boolean): boolean {
+  return isActive || mode !== "interview";
+}
+
 export function useRealtimeConversation({
   sessionId,
   mode,
   silenceThreshold = 1500,
   minRecordingTime = 500,
+  interviewAccessToken,
+  onResponse,
 }: UseRealtimeConversationOptions): UseRealtimeConversationReturn {
   const [state, setState] = useState<ConversationState>("idle");
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
@@ -97,7 +106,7 @@ export function useRealtimeConversation({
     setState("processing");
 
     try {
-      const response: ConversationResponse = await sendAudioMessage(blob, sessionId, mode);
+      const response = await sendAudioMessage(blob, sessionId, mode, interviewAccessToken);
 
       // If STT heard nothing meaningful, don't treat it as a turn — just
       // resume listening. Prevents responding to silence/background noise.
@@ -105,6 +114,8 @@ export function useRealtimeConversation({
         if (isActiveRef.current) startListening();
         return;
       }
+
+      onResponse?.(response);
 
       // Add user text to transcript
       setTranscript(prev => [...prev, {
@@ -139,7 +150,7 @@ export function useRealtimeConversation({
         setTimeout(() => startListening(), 1000);
       }
     }
-  }, [sessionId, mode]);
+  }, [sessionId, mode, interviewAccessToken, onResponse]);
 
   // Speak text using browser's local TTS (free, no API cost)
   // Speak the AI response using Deepgram TTS (with automatic browser fallback),
@@ -192,7 +203,13 @@ export function useRealtimeConversation({
     chunksRef.current = [];
 
     try {
-      // Reuse existing stream or create new one
+      // Microphone APIs are restricted to HTTPS on phones (localhost is the
+      // desktop-only exception). Guard the capability before requesting it.
+      if (!globalThis.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+          "Microphone access is unavailable in this browser connection. Check microphone permission and try again.",
+        );
+      }
       if (!streamRef.current || !streamRef.current.active) {
         streamRef.current = await navigator.mediaDevices.getUserMedia({
           audio: {
@@ -239,7 +256,10 @@ export function useRealtimeConversation({
       recorder.onstop = () => {
         const blob = new Blob(chunksRef.current, { type: mimeType });
         chunksRef.current = [];
-        sendRecordedAudio(blob);
+        // stop() discards partial Mulaqat capture so End/Exit cannot create a
+        // late protected turn. Generic modes preserve their existing flush-on-end behavior.
+        if (!shouldSubmitStoppedRecording(mode, isActiveRef.current)) return;
+        void sendRecordedAudio(blob);
       };
 
       // Start recording immediately

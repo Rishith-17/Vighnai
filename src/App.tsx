@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { LoginView } from "./components/LoginView";
 import { OnboardingView } from "./components/OnboardingView";
 import { HomeView } from "./components/HomeView";
 import { ConversationView } from "./components/ConversationView";
@@ -6,29 +7,37 @@ import { FeedbackView } from "./components/FeedbackView";
 import { ProgressView } from "./components/ProgressView";
 import { PresentationView } from "./components/PresentationView";
 import { ResumeInterviewView } from "./components/ResumeInterviewView";
+import { InterviewView } from "./components/InterviewView";
 import { FundamentalsView } from "./components/FundamentalsView";
 import { SocialView } from "./components/SocialView";
 import { ProjectDefenseView } from "./components/ProjectDefenseView";
-import { checkHealth, startSession, analyzeSession, getHomeData, FeedbackData } from "./api";
+import { HonslaRehearsalView } from "./components/HonslaRehearsalView";
+import { checkHealth, startSession, endSession, analyzeSession, getHomeData, type FeedbackData } from "./api";
+import type { ConversationalModeId, SpecializedModeId } from "./modes";
+import type { SessionStartSource } from "./telemetry";
 
 type Screen =
   | "loading"
+  | "login"
   | "onboarding"
   | "home"
   | "conversation"
+  | "honsla"
+  | "interview"
   | "feedback"
   | "progress"
-  | "presentation"
-  | "resume-interview"
-  | "fundamentals"
-  | "social"
-  | "project-defense";
+  | SpecializedModeId;
+
+type EntryScreen = "onboarding" | "home";
 
 function App() {
   const [screen, setScreen] = useState<Screen>("loading");
+  const [entryScreen, setEntryScreen] = useState<EntryScreen>("home");
   const [backendConnected, setBackendConnected] = useState(false);
-  const [sessionId, setSessionId] = useState<number | null>(null);
-  const [sessionMode, setSessionMode] = useState("conversation");
+  // Session IDs are opaque server-owned values, so they are never parsed here.
+  const [sessionId, setSessionId] = useState<number | string | null>(null);
+  const [sessionMode, setSessionMode] = useState<ConversationalModeId>("conversation");
+  const [launchSource, setLaunchSource] = useState<SessionStartSource>("direct");
   const [feedbackData, setFeedbackData] = useState<FeedbackData | null>(null);
 
   // ── Startup: connect to backend and check onboarding status ──
@@ -44,7 +53,7 @@ function App() {
       } catch {
         if (retries < maxRetries) {
           retries++;
-          await new Promise((r) => setTimeout(r, retryDelay));
+          await new Promise((resolve) => setTimeout(resolve, retryDelay));
           return attempt();
         }
         return false;
@@ -55,19 +64,19 @@ function App() {
     setBackendConnected(connected);
 
     if (!connected) {
-      setScreen("home"); // Show home with disconnected state
+      setScreen("home"); // Preserve the existing disconnected state.
       return;
     }
 
-    // Check if onboarding is completed
+    // Authentication is handled before App mounts. Continue directly to the
+    // user-specific onboarding or home screen once the backend is available.
     try {
       const homeData = await getHomeData();
-      if (!homeData.profile.onboarding_completed) {
-        setScreen("onboarding");
-      } else {
-        setScreen("home");
-      }
+      const destination = homeData.profile.onboarding_completed ? "home" : "onboarding";
+      setEntryScreen(destination);
+      setScreen(destination);
     } catch {
+      setEntryScreen("home");
       setScreen("home");
     }
   }, []);
@@ -78,27 +87,50 @@ function App() {
 
   // ── Handlers ──
 
-  async function handleStartSession(mode: string, topic?: string) {
+  async function handleStartSession(
+    mode: ConversationalModeId,
+    topic?: string,
+    source: SessionStartSource = "direct",
+  ): Promise<boolean> {
+    setLaunchSource(source);
+    if (mode === "confidence") {
+      setSessionId(null);
+      setScreen("honsla");
+      return true;
+    }
     try {
       const { session_id } = await startSession(mode, topic || "");
       setSessionId(session_id);
+      setSessionMode(mode);
+      setScreen("conversation");
+      return true;
     } catch {
       setSessionId(null);
+      return false;
     }
-    setSessionMode(mode);
-    setScreen("conversation");
+  }
+
+  function handleNavigate(
+    destination: SpecializedModeId | "interview" | "progress",
+    source: SessionStartSource = "section",
+  ) {
+    setLaunchSource(source);
+    setScreen(destination);
   }
 
   async function handleEndSession() {
-    // Try to analyze the session
     if (sessionId) {
       try {
-        const feedback = await analyzeSession(sessionId);
+        // The conversation engine owns this exact session ID and persists the
+        // transcript before feedback analysis reads it.
+        await endSession(sessionId);
+        const feedback = await analyzeSession(sessionId, sessionMode);
         setFeedbackData(feedback);
         setScreen("feedback");
         return;
       } catch {
-        // Analysis failed — go home
+        // Preserve a truthful failure state instead of showing a report for an
+        // incomplete session.
       }
     }
     setScreen("home");
@@ -112,8 +144,6 @@ function App() {
   }
 
   function handleTryAgain(_original: string, _correction: string) {
-    // For now, go back to conversation to practice
-    // In a full implementation, this would open the try-again flow
     setScreen("home");
   }
 
@@ -136,6 +166,10 @@ function App() {
     );
   }
 
+  if (screen === "login") {
+    return <LoginView onContinueAsGuest={() => setScreen(entryScreen)} />;
+  }
+
   if (screen === "onboarding") {
     return <OnboardingView onComplete={handleOnboardingComplete} />;
   }
@@ -145,15 +179,21 @@ function App() {
       <ConversationView
         sessionId={sessionId}
         mode={sessionMode}
+        launchSource={launchSource}
         onEnd={handleEndSession}
       />
     );
+  }
+
+  if (screen === "honsla") {
+    return <HonslaRehearsalView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (screen === "feedback" && feedbackData) {
     return (
       <FeedbackView
         feedback={feedbackData}
+        mode={sessionMode}
         onTryAgain={handleTryAgain}
         onDone={handleFeedbackDone}
       />
@@ -165,49 +205,45 @@ function App() {
   }
 
   if (screen === "presentation") {
-    return <PresentationView onExit={() => setScreen("home")} />;
+    return <PresentationView launchSource={launchSource} onExit={() => setScreen("home")} />;
+  }
+
+  if (screen === "interview") {
+    return <InterviewView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (screen === "resume-interview") {
-    return <ResumeInterviewView onExit={() => setScreen("home")} />;
+    return <ResumeInterviewView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (screen === "fundamentals") {
-    return <FundamentalsView onExit={() => setScreen("home")} />;
+    return <FundamentalsView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (screen === "social") {
-    return <SocialView onExit={() => setScreen("home")} />;
+    return <SocialView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (screen === "project-defense") {
-    return <ProjectDefenseView onExit={() => setScreen("home")} />;
+    return <ProjectDefenseView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
-  // Home screen
   if (!backendConnected) {
     return (
       <div className="container">
         <h1>English Coach</h1>
-        <p className="subtitle">Your Personal AI Speaking & Interview Coach</p>
+        <p className="subtitle">Your Personal AI Speaking &amp; Interview Coach</p>
         <div className="status-card disconnected">
           <div className="status-indicator" />
           <div className="status-text">Backend disconnected</div>
           <p className="status-message">Make sure the backend is running</p>
         </div>
-        <button className="retry-btn" onClick={initialize}>
-          Retry Connection
-        </button>
+        <button className="retry-btn" onClick={initialize}>Retry Connection</button>
       </div>
     );
   }
 
-  return (
-    <HomeView
-      onStartSession={handleStartSession}
-      onNavigate={(s) => setScreen(s as Screen)}
-    />
-  );
+  return <HomeView onStartSession={handleStartSession} onNavigate={handleNavigate} />;
 }
 
 export default App;

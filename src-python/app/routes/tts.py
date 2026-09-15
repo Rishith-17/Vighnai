@@ -9,7 +9,7 @@ frontend falls back to free browser TTS.
 import base64
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.deepgram_client import DeepgramClient, DeepgramTTSError
 
@@ -17,8 +17,10 @@ router = APIRouter(prefix="/api/tts", tags=["tts"])
 
 
 class SpeakRequest(BaseModel):
-    text: str
-    voice: str | None = None
+    """Synthesis input is bounded so one caller cannot drive unbounded provider cost."""
+
+    text: str = Field(max_length=2000)
+    voice: str | None = Field(default=None, max_length=60)
 
 
 @router.get("/status")

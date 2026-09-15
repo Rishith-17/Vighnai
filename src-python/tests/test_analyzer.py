@@ -73,13 +73,36 @@ def mock_llm():
 
 @pytest.fixture
 def sample_transcript():
+    # Long user turns include the tracked grammar mistakes ("good in", "have went")
+    # while providing enough spoken substance to satisfy the completion gate.
     return [
         {"role": "assistant", "text": "Hi! How's your day going?"},
-        {"role": "user", "text": "I am good in programming because I have went to many courses."},
+        {"role": "user", "text": (
+            "I am good in programming because I have went to many courses over the "
+            "last couple of years, and honestly it has become the thing I enjoy the "
+            "most when I have some free time to sit down and really focus on it. "
+            "When I first started I found it quite intimidating, but little by little "
+            "I built up my confidence by finishing small projects and then slightly "
+            "bigger ones, and now I genuinely look forward to the challenge each day."
+        )},
         {"role": "assistant", "text": "That's great! What kind of programming do you do?"},
-        {"role": "user", "text": "I basically like, do web development actually."},
+        {"role": "user", "text": (
+            "I basically like, do web development actually, mostly on the front end "
+            "but I have been trying to learn more about the back end too so that I "
+            "can build complete applications by myself without always needing help. "
+            "I want to understand the whole picture, from the database all the way up "
+            "to the interface, because I think that makes me a much more useful and "
+            "well-rounded engineer when I am working together as part of a real team."
+        )},
         {"role": "assistant", "text": "Interesting! What frameworks do you use?"},
-        {"role": "user", "text": "I use React and actually I am also learning Python basically."},
+        {"role": "user", "text": (
+            "I use React and actually I am also learning Python basically, and I "
+            "have been building a small project that connects the two together so I "
+            "can practice everything at once and see how the whole system fits. "
+            "It has been a brilliant way to learn, because whenever something breaks "
+            "I have to figure out exactly which layer is responsible, and that has "
+            "taught me more than any tutorial ever did about how software really works."
+        )},
     ]
 
 

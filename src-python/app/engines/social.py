@@ -25,7 +25,7 @@ from typing import Optional
 from sqlalchemy.orm import Session as DBSession
 
 from app.llm_client import LLMClient, ConversationContext
-from app.repositories import SessionRepository
+from app.repositories import SessionRepository, require_report_eligibility
 from app.engines.strict_scorer import StrictScorer, StrictScore
 from app.speech_analysis import analyze_audio, SpeechMetrics, _pace_verdict
 
@@ -312,11 +312,18 @@ class SocialAdviceValidator:
 class SocialEngine:
     """Social confidence roleplay + advice coaching."""
 
-    def __init__(self, db: DBSession, llm: Optional[LLMClient] = None):
-        self.db = db
+    MINIMUM_TURNS = 6
+
+    def __init__(self, db: DBSession | Any, llm: Optional[LLMClient] = None):
+        # A raw SQLAlchemy session is accepted for local development and tests;
+        # production routes inject owner-scoped dialogue persistence.
+        self.persistence = None if isinstance(db, DBSession) else db
+        self.db: DBSession | None = db if isinstance(db, DBSession) else getattr(db, "scorer_db", None)
         self.llm = llm or LLMClient()
 
-        self._session_id: Optional[int] = None
+        self._persona_name: str = ""
+        self._difficulty: int = 3
+        self._session_id: Optional[int | str] = None
         self._scenario_key: str = ""
         self._scenario: dict = {}
         self._context: Optional[ConversationContext] = None
@@ -340,17 +347,11 @@ class SocialEngine:
         self._scenario_key = scenario if scenario in SOCIAL_SCENARIOS else "cafe"
         self._scenario = SOCIAL_SCENARIOS[self._scenario_key]
         name = random.choice(PERSONA_NAMES)
+        self._persona_name = name
+        self._difficulty = difficulty
         self._mood = random.choice(list(PERSONA_MOODS.keys()))
         self._warmth = 50
         self._engagement_log = []
-
-        session = SessionRepository.create(
-            self.db,
-            session_type="social",
-            topic=f"Social: {self._scenario['title']}",
-            difficulty_level=difficulty,
-        )
-        self._session_id = session.id
 
         system_prompt = ROLEPLAY_SYSTEM_PROMPT.format(
             setting=self._scenario["setting"],
@@ -372,6 +373,16 @@ class SocialEngine:
             "role": "assistant", "text": opening,
             "timestamp": datetime.utcnow().isoformat(),
         })
+
+        title = f"Social: {self._scenario['title']}"
+        if self.persistence is not None:
+            self._session_id = self.persistence.create(
+                title=title, difficulty=difficulty, state=self.snapshot()
+            )
+        else:
+            self._session_id = SessionRepository.create(
+                self.db, session_type="social", topic=title, difficulty_level=difficulty
+            ).id
 
         return {
             "session_id": self._session_id,
@@ -410,6 +421,58 @@ class SocialEngine:
             "engagement": engagement,     # "up" | "neutral" | "down"
             "persona_mood": self._mood,
         }
+
+    def snapshot(self) -> dict:
+        """Return the durable state needed to resume this roleplay elsewhere."""
+        context = self._context or ConversationContext(system_prompt="")
+        return {
+            "schema_version": 1,
+            "mode_kind": "social",
+            "scenario_key": self._scenario_key,
+            "difficulty": self._difficulty,
+            "persona": {
+                "name": self._persona_name,
+                "mood": self._mood,
+                "warmth": self._warmth,
+                "engagement_log": self._engagement_log[-30:],
+            },
+            "metrics": self._agg.to_dict(),
+            "system_prompt": context.system_prompt,
+            "context_messages": [
+                {"role": message.role, "content": message.content}
+                for message in context.messages
+            ],
+            "transcript": list(self._transcript),
+        }
+
+    @classmethod
+    def rehydrate(cls, persistence: Any, session_id: str | int, llm: Optional[LLMClient] = None) -> "SocialEngine":
+        """Rebuild a roleplay, including persona drift, from durable state."""
+        from app.llm_client import Message
+
+        snapshot = persistence.load(session_id)
+        state = snapshot.state
+        engine = cls(persistence, llm=llm)
+        engine._session_id = snapshot.session_id
+        engine._scenario_key = str(state.get("scenario_key") or "cafe")
+        engine._scenario = SOCIAL_SCENARIOS.get(engine._scenario_key, SOCIAL_SCENARIOS["cafe"])
+        engine._difficulty = int(state.get("difficulty") or 3)
+        persona = dict(state.get("persona") or {})
+        engine._persona_name = str(persona.get("name") or "")
+        engine._mood = str(persona.get("mood") or "neutral")
+        engine._warmth = int(persona.get("warmth") or 50)
+        engine._engagement_log = [str(item) for item in persona.get("engagement_log") or []]
+        engine._context = ConversationContext(system_prompt=str(state.get("system_prompt") or ""))
+        engine._context.messages = [
+            Message(role=str(item.get("role") or "user"), content=str(item.get("content") or ""))
+            for item in state.get("context_messages") or []
+        ]
+        engine._transcript = [dict(entry) for entry in snapshot.transcript]
+        engine._agg = SpeechMetrics()
+        for key, value in dict(state.get("metrics") or {}).items():
+            if hasattr(engine._agg, key):
+                setattr(engine._agg, key, value)
+        return engine
 
     # ── Live engagement / mood (fast heuristic, no extra LLM latency) ──
 
@@ -510,24 +573,89 @@ class SocialEngine:
         }
 
     def end(self) -> dict:
-        """Finish the roleplay and produce a social charisma report."""
-        if self._session_id:
-            SessionRepository.complete(self.db, self._session_id, self._transcript)
-
+        """Score first, then complete only a valid evidence-backed roleplay."""
         self._finalize_metrics()
+        metrics = self._agg.to_dict()
+        duration = float(metrics.get("duration_seconds") or 0.0)
 
-        scorer = StrictScorer(self.db, self.llm)
-        score: StrictScore = scorer.score_social(
+        if self.persistence is None:
+            require_report_eligibility(
+                self._transcript,
+                speaking_duration_seconds=duration,
+                minimum_turns=self.MINIMUM_TURNS,
+            )
+            report = self._score_report(metrics)
+            if self._session_id:
+                SessionRepository.complete(
+                    self.db,
+                    self._session_id,
+                    self._transcript,
+                    speaking_duration_seconds=duration,
+                    minimum_turns=self.MINIMUM_TURNS,
+                )
+            return {**report, "transcript": self._transcript}
+
+        claim = self.persistence.claim_finalization(self._session_id)
+        if claim.is_replay:
+            return {**dict(claim.replay_response or {}), "transcript": self._transcript}
+        try:
+            checkpoint = dict(claim.state.get("finalization_payload") or {})
+            if checkpoint:
+                report = checkpoint
+            else:
+                with self.persistence.heartbeat(self._session_id, claim):
+                    report = self._score_report(metrics)
+                # Persist the paid score before final effects so a later failure
+                # never causes the model to be charged for scoring twice.
+                checkpoint_state = self.snapshot()
+                checkpoint_state["finalization_status"] = "processing"
+                checkpoint_state["finalization_payload"] = report
+                self.persistence.checkpoint_finalization(
+                    self._session_id, claim, checkpoint_state
+                )
+            stored = self.persistence.finalize(
+                self._session_id,
+                claim,
+                self.snapshot(),
+                report,
+                transcript=self._transcript,
+                minimum_turns=self.MINIMUM_TURNS,
+                speaking_duration_seconds=duration,
+            )
+            return {**stored, "transcript": self._transcript}
+        except Exception:
+            self.persistence.release_finalization(self._session_id, claim)
+            raise
+
+    def abandon(self) -> dict:
+        """Close an unfinished roleplay without a report or progress credit."""
+        if not self._session_id:
+            raise RuntimeError("Roleplay not started.")
+        if self.persistence is None:
+            session = SessionRepository.abandon(self.db, self._session_id, self._transcript)
+            return {
+                "session_id": self._session_id,
+                "status": session.status if session else "abandoned",
+                "report": None,
+            }
+        return self.persistence.abandon(self._session_id)
+
+    def _score_report(self, metrics: dict) -> dict:
+        """Produce the charisma report without writing any durable side effects."""
+        score: StrictScore = StrictScorer(
+            self.persistence.scorer_db if self.persistence is not None else self.db,
+            self.llm,
+        ).score_social(
             session_id=self._session_id,
             scenario=self._scenario.get("title", "A social conversation"),
             transcript_text=self._transcript_text(),
             metrics_block=self._agg.summary_for_prompt(),
-            metrics=self._agg.to_dict(),
+            metrics=metrics,
             objective=self._scenario.get("objective", ""),
+            persist=self.persistence is None,
         )
-
         return {
-            "session_id": self._session_id,
+            "session_id": str(self._session_id),
             "mode": "social",
             "overall_score": score.overall_score,
             "category_scores": score.category_scores,
@@ -544,7 +672,6 @@ class SocialEngine:
             "objective_met": score.objective_met,
             "skills": score.skills,
             "real_life_challenge": score.real_life_challenge,
-            "transcript": self._transcript,  # for moment "try again" anchoring
         }
 
     # ── Advice (no voice) ──

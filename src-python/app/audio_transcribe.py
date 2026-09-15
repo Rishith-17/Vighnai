@@ -38,16 +38,19 @@ def is_meaningful_utterance(text: str) -> bool:
     if not text:
         return False
     cleaned = text.strip()
-    # Need at least 2 letters total (a real word), not just punctuation/one char.
-    letters = re.sub(r"[^a-zA-Z]", "", cleaned)
+    # ``str.isalpha`` is Unicode-aware, unlike the former ASCII-only regex.
+    # This accepts meaningful Indic-script speech while still rejecting symbols,
+    # digits, and one-character noise artifacts.
+    letters = [character for character in cleaned if character.isalpha()]
     return len(letters) >= 2
 
 
-async def transcribe_audio(audio_bytes: bytes, filename: str) -> str:
-    """
-    Transcribe audio, automatically chunking recordings over the 30s limit.
-    Returns the combined transcript (may be empty for silent/unclear audio).
-    """
+async def transcribe_audio(
+    audio_bytes: bytes,
+    filename: str,
+    language_code: str = "en-IN",
+) -> str:
+    """Transcribe audio with Sarvam, preserving the caller's validated language."""
     if not audio_bytes:
         return ""
 
@@ -57,7 +60,7 @@ async def transcribe_audio(audio_bytes: bytes, filename: str) -> str:
     try:
         stt = await sarvam.transcribe(
             audio_bytes=audio_bytes,
-            language_code="en-IN",
+            language_code=language_code,
             filename=filename,
         )
         return stt.transcript or ""
@@ -96,7 +99,7 @@ async def transcribe_audio(audio_bytes: bytes, filename: str) -> str:
         try:
             stt = await sarvam.transcribe(
                 audio_bytes=chunk,
-                language_code="en-IN",
+                language_code=language_code,
                 filename=f"chunk_{i}.wav",
             )
             if stt.transcript:

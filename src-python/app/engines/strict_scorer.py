@@ -34,11 +34,13 @@ from app.repositories import (
     SkillScoreRepository,
     ProfileRepository,
     MistakeRepository,
+    MIN_PARTICIPANT_WORDS,
+    MIN_PARTICIPANT_SPEAKING_SECONDS,
 )
 
 
 # Category definitions per mode. Category keys are stable identifiers.
-PRESENTATION_CATEGORIES = {
+PRESENTATION_CORE_CATEGORIES = {
     "structure": "Logical flow, clear opening/body/closing, smooth transitions",
     "clarity": "Clear explanations, easy to follow, no rambling",
     "delivery_confidence": "Assertive, steady, engaging delivery — not hesitant",
@@ -48,7 +50,11 @@ PRESENTATION_CATEGORIES = {
     "filler_control": "Few filler words (um, uh, like, basically). More fillers = lower score",
     "slide_coverage": "Covered the actual content of the slides accurately",
     "engagement": "Compelling, holds attention, uses examples/emphasis",
-    "qa_handling": "Handled audience questions with clear, confident, relevant answers",
+}
+
+PRESENTATION_CATEGORIES = {
+    **PRESENTATION_CORE_CATEGORIES,
+    "qa_handling": "Handled audience questions with clear, confident, relevant answers (not assessed when Q&A was skipped)",
 }
 
 INTERVIEW_CATEGORIES = {
@@ -61,6 +67,20 @@ INTERVIEW_CATEGORIES = {
     "pace": "Appropriate speaking pace (~110-160 wpm) — not rushed, not dragging",
     "confidence": "Confident, composed delivery — handled pressure well",
     "professionalism": "Professional tone, courtesy, and interview etiquette",
+}
+
+ADAPTIVE_INTERVIEW_CATEGORIES = {
+    "role_relevance": "Answers demonstrate fit for the target role and supplied context",
+    "answer_structure": "Answers are organized, direct, and use concrete situation/action/result structure when appropriate",
+    "evidence_specificity": "Claims include specific personal actions, examples, outcomes, and measurable evidence",
+    "reasoning_depth": "Reasoning explains assumptions, trade-offs, and why decisions were made",
+    "adaptability": "Candidate responds constructively to probes, challenge, and changing difficulty",
+    "communication": "Clear, concise, professional spoken communication",
+    "grammar": "Grammatical correctness of spoken answers",
+    "pronunciation": "Clear articulation grounded in recorded speech signals",
+    "pace": "Appropriate speaking pace grounded in measured audio",
+    "confidence": "Composed, credible, appropriately assertive delivery",
+    "professionalism": "Professional tone, judgment, and interview etiquette",
 }
 
 # Fundamentals mode: focused purely on core spoken-English mechanics.
@@ -93,11 +113,15 @@ PROJECT_DEFENSE_CATEGORIES = {
 }
 
 
+class ScoreValidationError(ValueError):
+    """Raised when a scorer response cannot support an evidence-based report."""
+
+
 @dataclass
 class StrictScore:
     """Result of strict scoring."""
     overall_score: float = 0.0  # 0-100
-    category_scores: dict[str, float] = field(default_factory=dict)  # 0-100 each
+    category_scores: dict[str, Optional[float]] = field(default_factory=dict)  # 0-100 each; optional sections may be unassessed
     top_actions: list[str] = field(default_factory=list)
     strengths: list[str] = field(default_factory=list)
     confidence_note: str = ""
@@ -112,6 +136,8 @@ class StrictScore:
     objective_met: dict = field(default_factory=dict)      # {met: bool, note}
     skills: dict = field(default_factory=dict)             # {strongest:{name,score,why}, improve:{name,score,why}}
     real_life_challenge: str = ""                          # one small real-world challenge
+    vocabulary_recommendations: list[dict] = field(default_factory=list)
+    communication_dimensions: dict[str, dict] = field(default_factory=dict)
 
 
 PRESENTATION_SCORING_PROMPT = """You are a STRICT presentation coach evaluating a spoken presentation. You do NOT give generous scores. You judge like a demanding professional coach.
@@ -124,6 +150,10 @@ THE PRESENTER'S SPOKEN DELIVERY (transcribed from voice):
 
 AUDIENCE Q&A (questions asked and the presenter's answers):
 {qa_text}
+
+AUDIENCE Q&A STATUS: {qa_status}
+- When Q&A was skipped, set qa_handling to null. Do not infer or invent a Q&A score.
+- When Q&A was completed, score qa_handling numerically from the recorded answers.
 
 MEASURED DELIVERY METRICS (from the actual audio — use these for pace/pronunciation/fluency):
 {metrics_block}
@@ -186,40 +216,91 @@ Return JSON:
 Return ONLY valid JSON. Every category in category_scores must be present with a number 0-100."""
 
 
-FUNDAMENTALS_SCORING_PROMPT = """You are a STRICT but supportive English speaking coach. You just listened to someone speak freely. Judge their core spoken-English fundamentals like an expert human coach — precise, honest, and specific.
+ADAPTIVE_INTERVIEW_SCORING_PROMPT = """You are a strict hiring-panel evaluator scoring a completed adaptive spoken interview.
 
-WHAT THEY SPOKE (transcribed from voice):
-{delivery_text}
+INTERVIEW BLUEPRINT:
+{blueprint_summary}
 
-MEASURED DELIVERY METRICS (from the actual audio — trust these for pace/pronunciation/fluency):
+INTERVIEW TRANSCRIPT:
+{transcript_text}
+
+ORCHESTRATOR EVIDENCE (OBSERVED is direct; INFERRED is tentative; UNKNOWN is absent):
+{evidence_summary}
+
+MEASURED CANDIDATE SPEECH METRICS:
 {metrics_block}
 
-Score EACH category from 0-100. BE STRICT and use the METRICS:
-- grammar: find real grammar errors in what they said (tense, articles, agreement, prepositions). Deduct per error.
-- pronunciation: use the "unclear/garbled/stumbled words" metric — more unclear words = lower score.
-- pace: use the measured wpm. Ideal ~110-160 wpm. Too slow or too fast loses points.
-- fluency: use filler count, hedging, stumbles, and long pauses. Choppy speech scores low.
-- A hesitant, error-filled, or halting delivery should score in the 30-55 range.
-- Only genuinely clear, correct, well-paced, fluent speech earns 80+.
+Score only supported evidence. Use null only when a category genuinely cannot be assessed from this completed interview. Do not convert UNKNOWN or INFERRED evidence into facts. Ground pronunciation and pace in measured metrics.
 
 CATEGORIES:
 {category_definitions}
 
+Return ONLY valid JSON:
+{{
+  "category_scores": {{ {category_keys} }},
+  "overall_score": 0-100,
+  "top_actions": ["exactly 3 concrete actions"],
+  "strengths": ["1-3 evidence-backed strengths"],
+  "confidence_note": "one specific sentence",
+  "summary": "2-3 sentence strict hiring assessment"
+}}
+Every listed category must be present with a numeric score unless it is genuinely unassessed."""
+
+
+FUNDAMENTALS_SCORING_PROMPT = """You are a STRICT but supportive English speaking coach. Judge grammar, pace, fluency, vocabulary, and clarity from the canonical Sarvam transcript and measured local metrics.
+
+CANONICAL SARVAM TRANSCRIPT:
+{delivery_text}
+
+MEASURED LOCAL DELIVERY METRICS:
+{metrics_block}
+
+AZURE PRONUNCIATION EVIDENCE (authoritative when available; never rewrite its score):
+{pronunciation_block}
+
+TOPIC:
+{topic}
+
+Score grammar, pace, fluency, vocabulary, and clarity from 0-100. The pronunciation field MUST be null; application code owns that category. Do not infer pronunciation from transcript spelling. Be strict and grounded.
+
 Return JSON:
 {{
     "category_scores": {{ {category_keys} }},
-    "overall_score": 0-100 (weighted holistic judgment, not just an average),
-    "top_actions": ["exactly 3 concrete, specific things to improve, most impactful first"],
-    "strengths": ["1-3 genuine strengths, or empty if none"],
-    "confidence_note": "One honest, encouraging sentence on how to speak more confidently",
-    "summary": "2-3 sentence honest assessment written like a human coach talking to the learner",
+    "overall_score": 0-100,
+    "top_actions": ["exactly 3 concrete improvements"],
+    "strengths": ["1-3 genuine strengths"],
+    "confidence_note": "one encouraging sentence",
+    "summary": "2-3 sentence honest assessment",
     "corrected_examples": [
-        {{"you_said": "exact phrase with an error", "better": "corrected version", "why": "brief reason"}}
+        {{"you_said": "exact phrase", "better": "correction", "why": "brief reason"}}
+    ],
+    "communication_dimensions": {{
+        "grammar": {{"score": 0-100, "feedback": "specific transcript-grounded observation"}},
+        "vocabulary": {{"score": 0-100, "feedback": "specific word-choice observation"}},
+        "clarity": {{"score": 0-100, "feedback": "specific intelligibility observation"}},
+        "structure": {{"score": 0-100, "feedback": "organization of ideas"}},
+        "coherence": {{"score": 0-100, "feedback": "how ideas connect"}},
+        "conciseness": {{"score": 0-100, "feedback": "directness versus unnecessary wording"}},
+        "repetition": {{"score": 0-100, "feedback": "repeated ideas or phrases"}},
+        "fillers": {{"score": 0-100, "feedback": "interpret the measured filler evidence"}},
+        "sentence_quality": {{"score": 0-100, "feedback": "sentence completeness and variety"}},
+        "specificity": {{"score": 0-100, "feedback": "concrete details versus vague claims"}},
+        "natural_communication": {{"score": 0-100, "feedback": "natural, professional expression"}}
+    }},
+    "vocabulary_recommendations": [
+        {{
+            "source_type": "transcript_replacement or topic_term",
+            "original_phrase": "bounded phrase, empty only for topic_term",
+            "suggested_term": "useful word or phrase",
+            "simple_meaning": "plain-English meaning",
+            "relevance": "why it fits this speaker or topic",
+            "topic_example": "one natural example sentence",
+            "usage_warning": "brief caution or empty string"
+        }}
     ]
 }}
 
-Include up to 4 corrected_examples for the most important grammar/word-choice fixes (empty list if none).
-Return ONLY valid JSON. Every category in category_scores must be present with a number 0-100."""
+Return at most 6 vocabulary cards. An empty list is valid. Return ONLY valid JSON."""
 
 
 SOCIAL_SCORING_PROMPT = """You are a warm, honest social-skills and charisma coach. You just observed a practice social conversation. Judge how the user came across — like a supportive friend who's great at connecting with people. Be encouraging but honest; this is coaching, not an exam.
@@ -286,6 +367,9 @@ THE FULL SESSION (presentation + the grilling Q&A):
 MEASURED DELIVERY METRICS (from the audio):
 {metrics_block}
 
+CODE-OWNED DEFENSE EVIDENCE:
+{defense_context}
+
 Score EACH category 0-100. Be STRICT:
 - Reward deep understanding, well-justified decisions, technically sound answers, clarity, and composure under pressure.
 - Deduct heavily for hand-waving, bluffing, vague answers, inability to justify choices, or crumbling under tough questions.
@@ -312,49 +396,97 @@ class StrictScorer:
     Strict 0-100 scorer for presentation and resume-interview sessions.
     """
 
-    def __init__(self, db: DBSession, llm: Optional[LLMClient] = None):
+    def __init__(self, db: DBSession | None, llm: Optional[LLMClient] = None):
         self.db = db
         self.llm = llm or LLMClient()
+        self._last_scoring_data: dict = {}
+
+    # Minimum spoken substance before a strict report can be produced. A brief
+    # greeting is not enough — the participant must speak for a couple of minutes.
+    MIN_EVIDENCE_WORDS = MIN_PARTICIPANT_WORDS
+    MIN_EVIDENCE_SECONDS = MIN_PARTICIPANT_SPEAKING_SECONDS
+
+    @staticmethod
+    def _require_recorded_evidence(text: str, metrics: Optional[dict], label: str) -> None:
+        """Prevent a polished numeric report when there isn't enough real speech."""
+        import re
+
+        cleaned = (text or "").strip()
+        if not cleaned or cleaned.startswith("(no "):
+            raise ScoreValidationError(f"Record a meaningful {label} before requesting an assessment.")
+        if metrics is not None and int(metrics.get("word_count") or 0) == 0:
+            raise ScoreValidationError(
+                "Audio evidence was not captured for this attempt, so no numeric score was saved. Please try again."
+            )
+
+        # Substance gate: enough spoken content to fairly judge communication.
+        # The transcript word count is the reliable signal (always available);
+        # a measured speaking duration is an accepted alternative path so a slow,
+        # deliberate speaker isn't unfairly blocked.
+        transcript_words = len(re.findall(r"[A-Za-z']+", cleaned))
+        duration = float(metrics.get("duration_seconds") or 0.0) if metrics else 0.0
+        if transcript_words < StrictScorer.MIN_EVIDENCE_WORDS and duration < StrictScorer.MIN_EVIDENCE_SECONDS:
+            raise ScoreValidationError(
+                f"Please speak for a little longer — about two minutes of {label} "
+                f"(at least {StrictScorer.MIN_EVIDENCE_WORDS} words or "
+                f"{int(StrictScorer.MIN_EVIDENCE_SECONDS)} seconds) is needed to fairly "
+                "assess your communication. No report was saved."
+            )
 
     def score_presentation(
         self,
-        session_id: int,
+        session_id: int | str,
         slides_summary: str,
         delivery_text: str,
         qa_text: str = "",
         metrics_block: str = "",
         metrics: Optional[dict] = None,
+        persist: bool = True,
     ) -> StrictScore:
-        """Score a presentation delivery + Q&A."""
+        """Score a presentation; skipped Q&A is transparently not assessed."""
+        self._require_recorded_evidence(delivery_text, metrics, "presentation delivery")
+        qa_assessed = bool((qa_text or "").strip())
         category_defs = "\n".join(
             f"- {k}: {v}" for k, v in PRESENTATION_CATEGORIES.items()
         )
-        category_keys = ", ".join(f'"{k}": 0' for k in PRESENTATION_CATEGORIES)
+        category_keys = ", ".join(
+            f'"{k}": {"null" if k == "qa_handling" else "0"}'
+            for k in PRESENTATION_CATEGORIES
+        )
 
         prompt = PRESENTATION_SCORING_PROMPT.format(
             slides_summary=slides_summary or "(not provided)",
             delivery_text=delivery_text or "(no delivery recorded)",
-            qa_text=qa_text or "(no Q&A)",
+            qa_text=qa_text if qa_assessed else "(Q&A skipped)",
+            qa_status="completed — score qa_handling" if qa_assessed else "skipped — qa_handling must be null",
             metrics_block=metrics_block or "(no measured metrics available)",
             category_definitions=category_defs,
             category_keys=category_keys,
         )
 
-        score = self._run_scoring(prompt, list(PRESENTATION_CATEGORIES.keys()))
+        score = self._run_scoring(
+            prompt,
+            list(PRESENTATION_CATEGORIES.keys()) if qa_assessed else list(PRESENTATION_CORE_CATEGORIES.keys()),
+            optional_categories=() if qa_assessed else ("qa_handling",),
+            derive_overall_from_categories=not qa_assessed,
+        )
         if metrics:
             score.metrics = metrics
-        self._persist(session_id, "presentation", score)
+        if persist:
+            self._persist(session_id, "presentation", score)
         return score
 
     def score_interview(
         self,
-        session_id: int,
+        session_id: int | str,
         resume_summary: str,
         transcript_text: str,
         metrics_block: str = "",
         metrics: Optional[dict] = None,
+        persist: bool = True,
     ) -> StrictScore:
         """Score a resume-based interview transcript."""
+        self._require_recorded_evidence(transcript_text, metrics, "spoken interview answer")
         category_defs = "\n".join(
             f"- {k}: {v}" for k, v in INTERVIEW_CATEGORIES.items()
         )
@@ -371,45 +503,126 @@ class StrictScorer:
         score = self._run_scoring(prompt, list(INTERVIEW_CATEGORIES.keys()))
         if metrics:
             score.metrics = metrics
-        self._persist(session_id, "resume_interview", score)
+        if persist:
+            self._persist(session_id, "resume_interview", score)
         return score
 
-    def score_fundamentals(
+    def score_adaptive_interview(
         self,
         session_id: int,
-        delivery_text: str,
+        blueprint_summary: str,
+        transcript_text: str,
+        candidate_text: str,
+        evidence_summary: str,
         metrics_block: str = "",
         metrics: Optional[dict] = None,
+        *,
+        persist: bool = True,
     ) -> StrictScore:
-        """Score core spoken-English fundamentals (grammar, pronunciation, pace, fluency)."""
-        category_defs = "\n".join(
-            f"- {k}: {v}" for k, v in FUNDAMENTALS_CATEGORIES.items()
-        )
-        category_keys = ", ".join(f'"{k}": 0' for k in FUNDAMENTALS_CATEGORIES)
+        """Score a completed Mulaqat adaptive interview under canonical mode=interview."""
+        import re
 
-        prompt = FUNDAMENTALS_SCORING_PROMPT.format(
-            delivery_text=delivery_text or "(no speech recorded)",
+        candidate_words = len(re.findall(r"[A-Za-z']+", candidate_text or ""))
+        duration = float((metrics or {}).get("duration_seconds") or 0.0)
+        if candidate_words < 220 or duration < 180.0:
+            raise ScoreValidationError(
+                "A completed Mulaqat interview requires at least 220 candidate words and "
+                "180 seconds of measured candidate audio. No report was saved."
+            )
+        category_defs = "\n".join(
+            f"- {key}: {description}" for key, description in ADAPTIVE_INTERVIEW_CATEGORIES.items()
+        )
+        category_keys = ", ".join(f'"{key}": 0' for key in ADAPTIVE_INTERVIEW_CATEGORIES)
+        prompt = ADAPTIVE_INTERVIEW_SCORING_PROMPT.format(
+            blueprint_summary=blueprint_summary or "(not provided)",
+            transcript_text=transcript_text or "(no transcript)",
+            evidence_summary=evidence_summary or "{}",
             metrics_block=metrics_block or "(no measured metrics available)",
             category_definitions=category_defs,
             category_keys=category_keys,
         )
-
-        score = self._run_scoring(prompt, list(FUNDAMENTALS_CATEGORIES.keys()))
+        score = self._run_scoring(
+            prompt,
+            list(ADAPTIVE_INTERVIEW_CATEGORIES.keys()),
+            nullable_categories=tuple(ADAPTIVE_INTERVIEW_CATEGORIES.keys()),
+        )
         if metrics:
             score.metrics = metrics
-        self._persist(session_id, "fundamentals", score)
+        if persist:
+            self._persist(session_id, "interview", score)
+        return score
+
+    def score_fundamentals(
+        self,
+        session_id: int | str,
+        delivery_text: str,
+        metrics_block: str = "",
+        metrics: Optional[dict] = None,
+        pronunciation_assessment: Optional[dict] = None,
+        topic: str = "Spoken English fundamentals",
+        persist: bool = True,
+    ) -> StrictScore:
+        """Score fundamentals while keeping Azure acoustic fields authoritative."""
+        self._require_recorded_evidence(delivery_text, metrics, "spoken response")
+        pronunciation = dict(pronunciation_assessment or {})
+        available = pronunciation.get("status") in {"available", "partial"}
+        non_pronunciation = [key for key in FUNDAMENTALS_CATEGORIES if key != "pronunciation"]
+        category_keys = ", ".join(
+            f'"{key}": {"null" if key == "pronunciation" else "0"}'
+            for key in FUNDAMENTALS_CATEGORIES
+        )
+        prompt = FUNDAMENTALS_SCORING_PROMPT.format(
+            delivery_text=delivery_text or "(no speech recorded)",
+            metrics_block=metrics_block or "(no measured metrics available)",
+            pronunciation_block=json.dumps(pronunciation, separators=(",", ":"))[:5000],
+            topic=(topic or "Spoken English fundamentals")[:200],
+            category_keys=category_keys,
+        )
+
+        score = self._run_scoring(
+            prompt,
+            non_pronunciation,
+            optional_categories=("pronunciation",),
+            derive_overall_from_categories=True,
+        )
+        acoustic_score = None
+        if available:
+            acoustic_score = pronunciation.get("PronScore")
+            if acoustic_score is None:
+                acoustic_score = pronunciation.get("Accuracy")
+            try:
+                acoustic_score = round(max(0.0, min(100.0, float(acoustic_score))), 1)
+            except (TypeError, ValueError):
+                acoustic_score = None
+        score.category_scores = {
+            key: (acoustic_score if key == "pronunciation" else score.category_scores.get(key))
+            for key in FUNDAMENTALS_CATEGORIES
+        }
+        # Overall Communication intentionally remains the LLM-derived average
+        # of communication dimensions only. Azure pronunciation is displayed
+        # as an authoritative, separate acoustic dimension and is never blended
+        # into the headline score.
+        score.metrics = dict(metrics or {})
+        score.vocabulary_recommendations = self._clean_vocabulary_recommendations(
+            self._last_scoring_data.get("vocabulary_recommendations", []),
+            delivery_text,
+        )
+        if persist:
+            self._persist(session_id, "fundamentals", score)
         return score
 
     def score_social(
         self,
-        session_id: int,
+        session_id: int | str,
         scenario: str,
         transcript_text: str,
         metrics_block: str = "",
         metrics: Optional[dict] = None,
         objective: str = "",
+        persist: bool = True,
     ) -> StrictScore:
         """Score a social-confidence roleplay conversation."""
+        self._require_recorded_evidence(transcript_text, metrics, "roleplay response")
         category_defs = "\n".join(f"- {k}: {v}" for k, v in SOCIAL_CATEGORIES.items())
         category_keys = ", ".join(f'"{k}": 0' for k in SOCIAL_CATEGORIES)
 
@@ -425,7 +638,8 @@ class StrictScorer:
         score = self._run_scoring(prompt, list(SOCIAL_CATEGORIES.keys()))
         if metrics:
             score.metrics = metrics
-        self._persist(session_id, "social", score)
+        if persist:
+            self._persist(session_id, "social", score)
         return score
 
     def score_project_defense(
@@ -436,8 +650,10 @@ class StrictScorer:
         transcript_text: str,
         metrics_block: str = "",
         metrics: Optional[dict] = None,
+        defense_context: str = "",
+        persist: bool = True,
     ) -> StrictScore:
-        """Score a project presentation + adversarial defense session."""
+        self._require_recorded_evidence(transcript_text, metrics, "project defense response")
         category_defs = "\n".join(f"- {k}: {v}" for k, v in PROJECT_DEFENSE_CATEGORIES.items())
         category_keys = ", ".join(f'"{k}": 0' for k in PROJECT_DEFENSE_CATEGORIES)
 
@@ -446,6 +662,7 @@ class StrictScorer:
             panel_type=panel_type or "general",
             transcript_text=transcript_text or "(no session)",
             metrics_block=metrics_block or "(no measured metrics available)",
+            defense_context=defense_context or "No adaptive defense evidence was captured.",
             category_definitions=category_defs,
             category_keys=category_keys,
         )
@@ -453,10 +670,18 @@ class StrictScorer:
         score = self._run_scoring(prompt, list(PROJECT_DEFENSE_CATEGORIES.keys()))
         if metrics:
             score.metrics = metrics
-        self._persist(session_id, "project_defense", score)
+        if persist:
+            self._persist(session_id, "project_defense", score)
         return score
 
-    def _run_scoring(self, prompt: str, expected_categories: list[str]) -> StrictScore:
+    def _run_scoring(
+        self,
+        prompt: str,
+        expected_categories: list[str],
+        optional_categories: tuple[str, ...] = (),
+        derive_overall_from_categories: bool = False,
+        nullable_categories: tuple[str, ...] = (),
+    ) -> StrictScore:
         """Call the LLM and parse the strict scoring result."""
         raw = self.llm.single_prompt(
             prompt=prompt,
@@ -466,34 +691,64 @@ class StrictScorer:
         )
 
         data = self._parse(raw)
+        self._last_scoring_data = data if isinstance(data, dict) else {}
 
-        # Normalize category scores — ensure all expected categories present
-        raw_scores = data.get("category_scores", {})
-        category_scores: dict[str, float] = {}
+        raw_scores = data.get("category_scores")
+        if not isinstance(raw_scores, dict):
+            raise ScoreValidationError("The assessment response did not include category scores. Please try again.")
+
+        category_scores: dict[str, Optional[float]] = {}
+        invalid_categories: list[str] = []
         for cat in expected_categories:
-            val = raw_scores.get(cat, 50)
+            val = raw_scores.get(cat)
+            if val is None and cat in nullable_categories:
+                category_scores[cat] = None
+                continue
             try:
+                if val is None:
+                    raise ValueError
                 category_scores[cat] = max(0.0, min(100.0, float(val)))
             except (TypeError, ValueError):
-                category_scores[cat] = 50.0
+                invalid_categories.append(cat)
 
-        # Overall: use provided, else average of categories
-        overall = data.get("overall_score")
-        try:
-            overall = max(0.0, min(100.0, float(overall)))
-        except (TypeError, ValueError):
-            overall = (
-                sum(category_scores.values()) / len(category_scores)
-                if category_scores else 50.0
+        for cat in optional_categories:
+            # The caller declared this part of the exercise unassessed. Ignore
+            # any model-invented number and preserve the truthful null.
+            category_scores[cat] = None
+
+        if invalid_categories:
+            missing = ", ".join(invalid_categories)
+            raise ScoreValidationError(
+                f"The assessment response was incomplete ({missing}). No score was saved; please try again."
             )
 
-        top_actions = data.get("top_actions", [])[:3]
-        if not top_actions:
-            top_actions = ["Keep practicing to build fluency and structure."]
+        # Use a supplied, validated overall score when available, unless an
+        # optional category was deliberately skipped. In that case the average
+        # must use only categories actually assessed.
+        measured_scores = [value for value in category_scores.values() if value is not None]
+        if not measured_scores:
+            raise ScoreValidationError(
+                "The assessment response did not assess any category. No score was saved; please try again."
+            )
+        calculated_overall = sum(measured_scores) / len(measured_scores)
+        overall = data.get("overall_score")
+        if derive_overall_from_categories:
+            overall = calculated_overall
+        else:
+            try:
+                overall = max(0.0, min(100.0, float(overall)))
+            except (TypeError, ValueError):
+                overall = calculated_overall
+
+        raw_actions = data.get("top_actions", [])
+        top_actions = [str(action).strip() for action in raw_actions if str(action).strip()][:3] if isinstance(raw_actions, list) else []
 
         return StrictScore(
             overall_score=round(overall, 1),
-            category_scores={k: round(v, 1) for k, v in category_scores.items()},
+            category_scores={
+                key: round(value, 1) if value is not None else None
+                for key, value in category_scores.items()
+            },
             top_actions=top_actions,
             strengths=data.get("strengths", [])[:3],
             confidence_note=data.get("confidence_note", ""),
@@ -506,7 +761,69 @@ class StrictScorer:
             objective_met=self._clean_objective_met(data.get("objective_met")),
             skills=self._clean_skills(data.get("skills")),
             real_life_challenge=str(data.get("real_life_challenge", "") or ""),
+            communication_dimensions=self._clean_communication_dimensions(
+                data.get("communication_dimensions", {})
+            ),
         )
+
+    @staticmethod
+    def _clean_communication_dimensions(value) -> dict[str, dict]:
+        """Keep only bounded, evidence-labelled communication coaching."""
+        allowed = {
+            "grammar", "vocabulary", "clarity", "structure", "coherence",
+            "conciseness", "repetition", "fillers", "sentence_quality",
+            "specificity", "natural_communication",
+        }
+        cleaned: dict[str, dict] = {}
+        if not isinstance(value, dict):
+            return cleaned
+        for key in allowed:
+            item = value.get(key)
+            if not isinstance(item, dict):
+                continue
+            try:
+                score = round(max(0.0, min(100.0, float(item.get("score")))), 1)
+            except (TypeError, ValueError):
+                continue
+            feedback = str(item.get("feedback") or "").strip()[:500]
+            if feedback:
+                cleaned[key] = {
+                    "score": score,
+                    "feedback": feedback,
+                    "provenance": "inferred",
+                }
+        return cleaned
+
+    @staticmethod
+    def _clean_vocabulary_recommendations(value, transcript: str = "") -> list[dict]:
+        """Validate and bound model-supplied learning cards."""
+        limits = {
+            "original_phrase": 200,
+            "suggested_term": 100,
+            "simple_meaning": 300,
+            "relevance": 400,
+            "topic_example": 500,
+            "usage_warning": 300,
+        }
+        cards: list[dict] = []
+        if not isinstance(value, list):
+            return cards
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            source_type = str(item.get("source_type") or "").strip()
+            if source_type not in {"transcript_replacement", "topic_term"}:
+                continue
+            card = {key: str(item.get(key) or "").strip()[:limit] for key, limit in limits.items()}
+            if not card["suggested_term"] or not card["simple_meaning"] or not card["topic_example"]:
+                continue
+            if source_type == "transcript_replacement":
+                if not card["original_phrase"]:
+                    continue
+                if card["original_phrase"].lower() not in (transcript or "").lower():
+                    continue
+            cards.append({"source_type": source_type, **card})
+        return cards[:6]
 
     @staticmethod
     def _clean_moments(val) -> list[dict]:
@@ -576,12 +893,15 @@ class StrictScorer:
         category_map = {
             "presentation": "public_speaking",
             "resume_interview": "interview",
+            "interview": "interview",
             "fundamentals": "english",
             "social": "communication",
             "project_defense": "public_speaking",
         }
         category = category_map.get(mode, "english")
         for skill_name, val in score.category_scores.items():
+            if val is None:
+                continue
             SkillScoreRepository.record(
                 self.db,
                 skill_name=skill_name,

@@ -1,24 +1,51 @@
-"""
-Tests for Interview Practice Engine.
-"""
+"""Compatibility and core behavior tests for the Mulaqat InterviewEngine."""
 
-from unittest.mock import MagicMock
+import json
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
-from app.repositories import ProfileRepository
 from app.engines.interview import InterviewEngine, INTERVIEW_PHASES, PHASE_INSTRUCTIONS
+from app.engines.strict_scorer import ADAPTIVE_INTERVIEW_CATEGORIES
+from app.repositories import ProfileRepository
+from tests._evidence import LONG_SPEECH
+
+
+class ScriptedLLM:
+    def __init__(self, status="OBSERVED", action="advance", signal="steady"):
+        self.status = status
+        self.action = action
+        self.signal = signal
+        self.calls = []
+
+    def single_prompt(self, prompt, system_prompt="", max_tokens=None, temperature=None):
+        self.calls.append(prompt)
+        if "MULAQAT_ADAPTIVE_DECISION_V1" in prompt:
+            competency = prompt.split("CURRENT COMPETENCY: ", 1)[1].splitlines()[0]
+            return json.dumps({
+                "answer_summary": "The candidate gave a concrete example.",
+                "evidence_updates": [{"competency": competency, "status": self.status, "note": "Specific example supplied."}],
+                "recommended_action": self.action,
+                "difficulty_signal": self.signal,
+                "spoken_question": "What concrete example would you use for the next competency?",
+            })
+        return json.dumps({
+            "category_scores": {key: 70 for key in ADAPTIVE_INTERVIEW_CATEGORIES},
+            "overall_score": 70,
+            "top_actions": ["Quantify impact", "State trade-offs", "Answer more concisely"],
+            "strengths": ["Relevant examples"],
+            "confidence_note": "Lead with your decision and result.",
+            "summary": "A solid evidence-backed interview.",
+        })
 
 
 @pytest.fixture
 def db():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
-    TestSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    session = TestSession()
+    session = sessionmaker(bind=engine)()
     try:
         yield session
     finally:
@@ -26,14 +53,12 @@ def db():
 
 
 @pytest.fixture
-def mock_llm():
-    llm = MagicMock()
-    llm.chat.return_value = "Tell me about yourself and your background."
-    return llm
+def llm():
+    return ScriptedLLM()
 
 
 @pytest.fixture
-def engine(db, mock_llm):
+def engine(db, llm):
     ProfileRepository.create(
         db,
         name="Rishi",
@@ -42,81 +67,65 @@ def engine(db, mock_llm):
         career_goal="Senior Engineer at a tech company",
         interview_weaknesses=["behavioral questions", "pressure handling"],
     )
-    return InterviewEngine(db=db, llm=mock_llm)
+    return InterviewEngine(db=db, llm=llm)
 
 
-class TestInterviewStart:
-    def test_start_creates_session(self, engine):
-        result = engine.start_session(difficulty=3)
-        assert result["session_id"] is not None
-        assert result["phase"] == "introduction"
-        assert result["difficulty"] == 3
-        assert result["opening_message"] != ""
-
-    def test_start_uses_profile(self, engine):
-        engine.start_session()
-        prompt = engine._context.system_prompt
-        assert "Rishi" in prompt
-        assert "Full Stack Developer" in prompt
-        assert "behavioral questions" in prompt
-
-    def test_start_with_high_difficulty(self, engine):
-        engine.start_session(difficulty=5)
-        assert engine._difficulty == 5
+def test_start_creates_session_without_llm_call(engine, llm):
+    result = engine.start_session(difficulty=3)
+    assert result["session_id"] is not None
+    assert result["phase"] == "recruiter_screen"
+    assert result["difficulty"] == 3
+    assert result["opening_message"]
+    assert llm.calls == []
 
 
-class TestInterviewMessages:
-    def test_send_message_returns_response(self, engine, mock_llm):
-        engine.start_session()
-        mock_llm.chat.return_value = "Interesting. What was the biggest challenge in that project?"
-        result = engine.send_message("I built a web app using React and Python.")
-        assert result["response_text"] == "Interesting. What was the biggest challenge in that project?"
-        assert result["turn_count"] == 1
-
-    def test_phase_advances_after_enough_turns(self, engine, mock_llm):
-        engine.start_session(difficulty=3)
-        mock_llm.chat.return_value = "Next question."
-        # Default max turns at difficulty 3 = max(2, 5-3+2) = 4
-        for i in range(4):
-            engine.send_message(f"Answer {i}")
-        assert engine.current_phase != "introduction"
-
-    def test_phase_advances_faster_at_high_difficulty(self, engine, mock_llm):
-        engine.start_session(difficulty=5)
-        mock_llm.chat.return_value = "Follow up."
-        # At difficulty 5: max_turns = max(2, 5-5+2) = 2
-        engine.send_message("Answer 1")
-        engine.send_message("Answer 2")
-        assert engine._current_phase_index >= 1
-
-    def test_transcript_records_phase(self, engine, mock_llm):
-        engine.start_session()
-        mock_llm.chat.return_value = "Tell me more."
-        engine.send_message("I am a developer.")
-        transcript = engine._transcript
-        for entry in transcript:
-            assert "phase" in entry
+def test_start_retains_profile_compatibility_context(engine):
+    engine.start_session()
+    assert "Rishi" in engine._context.system_prompt
+    assert "Full Stack Developer" in engine._context.system_prompt
+    assert "behavioral questions" in engine._context.system_prompt
 
 
-class TestInterviewEnd:
-    def test_end_session_returns_summary(self, engine, mock_llm):
-        engine.start_session()
-        mock_llm.chat.return_value = "Good answer."
-        engine.send_message("My answer")
-        result = engine.end_session()
-        assert result["session_id"] is not None
-        assert result["turn_count"] == 1
-        assert len(result["phases_covered"]) >= 1
+def test_send_message_returns_structured_adaptive_response(engine, llm):
+    engine.start_session()
+    result = engine.send_message("I built a web app using React and Python with measurable customer impact.", client_turn_id="structured-1")
+    assert result["response_text"].endswith("?")
+    assert result["turn_count"] == 1
+    assert result["recommended_action"] == "advance"
+    assert len(llm.calls) == 1
 
 
-class TestInterviewPhases:
-    def test_all_phases_have_instructions(self):
-        for phase in INTERVIEW_PHASES:
-            assert phase in PHASE_INSTRUCTIONS
+def test_answer_quality_controls_probe_vs_advance(db):
+    weak_llm = ScriptedLLM(status="INFERRED", action="probe", signal="lower")
+    engine = InterviewEngine(db, weak_llm)
+    engine.start({
+        "interview_type": "technical", "role_family": "software", "target_role": "Backend Engineer",
+        "seniority": "mid", "duration": 20, "difficulty": 3,
+    })
+    original_competency = engine.current_competency
+    result = engine.send_message("I used Python.", client_turn_id="quality-1")
+    assert result["recommended_action"] == "probe"
+    assert engine.current_competency == original_competency
+    assert result["difficulty"] == 2
 
-    def test_phase_count(self):
-        assert len(INTERVIEW_PHASES) == 8
 
-    def test_current_phase_starts_at_introduction(self, engine):
-        engine.start_session()
-        assert engine.current_phase == "introduction"
+def test_transcript_records_phase(engine):
+    engine.start_session()
+    engine.send_message("I owned a launch and measured the resulting customer adoption.", client_turn_id="transcript-1")
+    assert all("phase" in entry for entry in engine.get_transcript())
+
+
+def test_end_session_returns_strict_report_after_required_evidence(engine):
+    engine.start_session()
+    engine.send_message(LONG_SPEECH, metrics_override={"duration_seconds": 90}, client_turn_id="end-1")
+    engine.send_message(LONG_SPEECH, metrics_override={"duration_seconds": 90}, client_turn_id="end-2")
+    result = engine.end_session()
+    assert result["session_id"] is not None
+    assert result["mode"] == "interview"
+    assert result["metrics"]["duration_seconds"] == 180
+    assert set(result["category_scores"]) == set(ADAPTIVE_INTERVIEW_CATEGORIES)
+
+
+def test_legacy_phase_catalog_remains_import_compatible():
+    assert len(INTERVIEW_PHASES) == 8
+    assert all(phase in PHASE_INSTRUCTIONS for phase in INTERVIEW_PHASES)

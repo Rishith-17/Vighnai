@@ -6,8 +6,9 @@ Handles the correction replay and retry comparison flow.
 import base64
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.sarvam_client import SarvamClient
 from app.engines.try_again import TryAgainEngine
 
@@ -15,9 +16,11 @@ router = APIRouter(prefix="/api/try-again", tags=["try-again"])
 
 
 class CorrectionRequest(BaseModel):
-    original: str
-    correction: str
-    explanation: str = ""
+    """Bounded text keeps synthesis and comparison cost predictable per caller."""
+
+    original: str = Field(max_length=2000)
+    correction: str = Field(max_length=2000)
+    explanation: str = Field(default="", max_length=2000)
 
 
 @router.post("/prepare")
@@ -52,8 +55,8 @@ async def prepare_correction(request: CorrectionRequest):
 @router.post("/evaluate")
 async def evaluate_attempt(
     audio: UploadFile = File(...),
-    original: str = Form(...),
-    correction: str = Form(...),
+    original: str = Form(..., max_length=2000),
+    correction: str = Form(..., max_length=2000),
 ):
     """
     Evaluate the user's retry attempt:
@@ -61,7 +64,10 @@ async def evaluate_attempt(
     2. Compare with the target correction
     3. Return improvement assessment
     """
-    audio_bytes = await audio.read()
+    limit = settings.fundamentals_max_audio_bytes
+    audio_bytes = await audio.read(limit + 1)
+    if len(audio_bytes) > limit:
+        raise HTTPException(status_code=413, detail="Audio upload exceeds the configured size limit.")
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Empty audio file")
 

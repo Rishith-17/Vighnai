@@ -7,8 +7,12 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import main
+from app.database import Base, get_db
 from app.routes import fundamentals as fund_route
 from app.routes import presentation as pres_route
 
@@ -44,8 +48,10 @@ class DeckLLM:
 
 @pytest.fixture()
 def client(monkeypatch):
+    from tests._evidence import LONG_SPEECH
+
     async def fake_transcribe(audio_bytes, filename):
-        return "Um, I go there yesterday and it was really good."
+        return "Um, I go there yesterday and it was really good. " + LONG_SPEECH
     # fundamentals route imports transcribe_audio inside the handler
     monkeypatch.setattr("app.audio_transcribe.transcribe_audio", fake_transcribe)
 
@@ -64,7 +70,30 @@ def client(monkeypatch):
 
     monkeypatch.setattr(pres_route.SlideContentGenerator, "__init__", gen_init)
 
-    return TestClient(main.app)
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    def override_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    main.app.dependency_overrides[get_db] = override_db
+    test_client = TestClient(main.app)
+    try:
+        yield test_client
+    finally:
+        fund_route._active_engines.clear()
+        main.app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+        test_engine.dispose()
 
 
 def test_fundamentals_full_flow(client):
@@ -81,7 +110,8 @@ def test_fundamentals_full_flow(client):
     r = client.post(f"/api/fundamentals/{sid}/finish")
     assert r.status_code == 200, r.text
     report = r.json()
-    assert report["overall_score"] == 52
+    assert report["overall_score"] == 51.6
+    assert report["category_scores"]["pronunciation"] is None
     assert "grammar" in report["category_scores"]
     assert len(report["corrected_examples"]) == 1
 

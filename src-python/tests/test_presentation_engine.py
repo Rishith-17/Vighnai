@@ -34,7 +34,7 @@ class ScriptedLLM:
         return json.dumps({
             "category_scores": {
                 "structure": 60, "clarity": 55, "delivery_confidence": 50,
-                "filler_control": 45, "pace": 58, "slide_coverage": 65,
+                "grammar": 55, "pronunciation": 55, "filler_control": 45, "pace": 58, "slide_coverage": 65,
                 "engagement": 52, "qa_handling": 48,
             },
             "overall_score": 54,
@@ -80,8 +80,8 @@ def test_full_deck_flow(db):
     assert len(start["slides_in_scope"]) == 2
     assert "focus_points" in start["plan"]
 
-    engine.add_delivery("Hello, today I'll talk about our results.")
-    engine.add_delivery("We achieved 40% growth this year.")
+    from tests._evidence import LONG_SPEECH
+    engine.add_delivery(LONG_SPEECH)
 
     qa = engine.begin_qa()
     assert qa["question"] == "What was the impact?"

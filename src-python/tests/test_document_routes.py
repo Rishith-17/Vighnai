@@ -11,8 +11,14 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import main
+from app.database import Base, get_db
+from app.dialogue_persistence import SQLDialoguePersistence, dialogue_persistence_factory
+from app.owner_persistence import SQLOwnerPersistence, get_owner_persistence
 from app.routes import presentation as pres_route
 from app.routes import resume_interview as ri_route
 
@@ -40,7 +46,7 @@ class ScriptedLLM:
             return json.dumps({
                 "category_scores": {
                     "structure": 60, "clarity": 55, "delivery_confidence": 50,
-                    "filler_control": 45, "pace": 58, "slide_coverage": 65,
+                    "grammar": 55, "pronunciation": 55, "filler_control": 45, "pace": 58, "slide_coverage": 65,
                     "engagement": 52, "qa_handling": 48,
                 },
                 "overall_score": 54, "top_actions": ["Reduce fillers", "Closing", "Slow down"],
@@ -50,7 +56,8 @@ class ScriptedLLM:
         return json.dumps({
             "category_scores": {
                 "resume_relevance": 62, "structure_star": 48, "technical_depth": 55,
-                "communication": 60, "confidence": 50, "professionalism": 70,
+                "communication": 60, "grammar": 60, "pronunciation": 60, "pace": 58,
+                "confidence": 50, "professionalism": 70,
             },
             "overall_score": 57, "top_actions": ["Use STAR", "Metrics", "Concise"],
             "strengths": ["Professional"], "confidence_note": "Lead with outcomes.",
@@ -66,11 +73,12 @@ class ScriptedLLM:
 
 @pytest.fixture()
 def client(monkeypatch):
-    # Mock STT on both routes
+    # Mock STT for both routes at its single shared source.
+    from tests._evidence import LONG_SPEECH
+
     async def fake_transcribe(audio_bytes, filename):
-        return "This is my spoken answer with some detail."
-    monkeypatch.setattr(pres_route, "_transcribe", fake_transcribe)
-    monkeypatch.setattr(ri_route, "_transcribe", fake_transcribe)
+        return LONG_SPEECH
+    monkeypatch.setattr("app.audio_transcribe.transcribe_audio", fake_transcribe)
 
     # Force both engines to use the scripted LLM from construction, so /start
     # (which calls the LLM to plan) never hits the real API.
@@ -87,7 +95,45 @@ def client(monkeypatch):
     monkeypatch.setattr(pres_route.PresentationEngine, "__init__", pres_init)
     monkeypatch.setattr(ri_route.ResumeInterviewEngine, "__init__", ri_init)
 
-    return TestClient(main.app)
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    def override_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def override_dialogue_factory():
+        db = TestingSession()
+        try:
+            yield lambda mode: SQLDialoguePersistence(db, mode)
+        finally:
+            db.close()
+
+    def override_owner_persistence():
+        db = TestingSession()
+        try:
+            yield SQLOwnerPersistence(db)
+        finally:
+            db.close()
+
+    main.app.dependency_overrides[get_db] = override_db
+    main.app.dependency_overrides[dialogue_persistence_factory] = override_dialogue_factory
+    main.app.dependency_overrides[get_owner_persistence] = override_owner_persistence
+    test_client = TestClient(main.app)
+    try:
+        yield test_client
+    finally:
+        main.app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+        test_engine.dispose()
 
 
 def _make_pptx_bytes():
@@ -114,14 +160,26 @@ def test_presentation_full_flow(client):
     # Start (inject scripted LLM after engine is created)
     r = client.post("/api/presentation/start", json={"artifact_id": artifact_id, "mode": "full"})
     assert r.status_code == 200, r.text
-    session_id = r.json()["session_id"]
-    pres_route._active_engines[session_id].llm = ScriptedLLM()
+    session_id = str(r.json()["session_id"])
 
     # Delivery
     files = {"audio": ("rec.webm", b"x" * 2000, "audio/webm")}
-    r = client.post("/api/presentation/message", files=files, data={"session_id": str(session_id)})
+    r = client.post(
+        "/api/presentation/message",
+        files=files,
+        data={"session_id": session_id, "client_turn_id": "delivery-1"},
+    )
     assert r.status_code == 200, r.text
     assert r.json()["user_text"]
+
+    # A repeated upload replays instead of recording a second delivery chunk.
+    replay = client.post(
+        "/api/presentation/message",
+        files={"audio": ("rec.webm", b"x" * 2000, "audio/webm")},
+        data={"session_id": session_id, "client_turn_id": "delivery-1"},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["replayed"] is True
 
     # Q&A
     r = client.post(f"/api/presentation/{session_id}/qa/start")
@@ -129,7 +187,11 @@ def test_presentation_full_flow(client):
     assert "question" in r.json()
 
     files = {"audio": ("rec.webm", b"x" * 2000, "audio/webm")}
-    r = client.post(f"/api/presentation/{session_id}/qa/answer", files=files)
+    r = client.post(
+        f"/api/presentation/{session_id}/qa/answer",
+        files=files,
+        data={"client_turn_id": "qa-answer-1"},
+    )
     assert r.status_code == 200, r.text
 
     # Finish
@@ -151,15 +213,19 @@ def test_resume_interview_full_flow(client):
     # Start
     r = client.post("/api/resume-interview/start", json={"artifact_id": artifact_id})
     assert r.status_code == 200, r.text
-    session_id = r.json()["session_id"]
-    # The opening was generated using the default engine LLM; swap for scripted for messages/scoring
-    ri_route._active_engines[session_id].llm = ScriptedLLM()
+    session_id = str(r.json()["session_id"])
 
-    # Answer
+    # Complete all five assessed phases (two meaningful answers each).
     files = {"audio": ("rec.webm", b"x" * 2000, "audio/webm")}
-    r = client.post("/api/resume-interview/message", files=files, data={"session_id": str(session_id)})
-    assert r.status_code == 200, r.text
-    assert "response_text" in r.json()
+    for index in range(10):
+        r = client.post(
+            "/api/resume-interview/message",
+            files=files,
+            data={"session_id": session_id, "client_turn_id": f"answer-{index + 1}"},
+        )
+        assert r.status_code == 200, r.text
+        assert "response_text" in r.json()
+    assert r.json()["is_closing"] is True
 
     # End
     r = client.post(f"/api/resume-interview/{session_id}/end")

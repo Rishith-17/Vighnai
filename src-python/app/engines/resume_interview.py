@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session as DBSession
 
@@ -30,6 +30,8 @@ from app.repositories import (
     ProfileRepository,
     SessionRepository,
     DocumentArtifactRepository,
+    SessionEvidenceError,
+    require_report_eligibility,
 )
 from app.engines.strict_scorer import StrictScorer, StrictScore
 
@@ -103,12 +105,17 @@ class ResumeInterviewEngine:
     Manages a resume-driven, company-style mock interview with strict scoring.
     """
 
-    def __init__(self, db: DBSession, llm: Optional[LLMClient] = None):
-        self.db = db
+    MINIMUM_TURNS = 10
+
+    def __init__(self, db: DBSession | Any, llm: Optional[LLMClient] = None):
+        # A raw SQLAlchemy session is accepted for local development and tests;
+        # production routes inject owner-scoped dialogue persistence.
+        self.persistence = None if isinstance(db, DBSession) else db
+        self.db: DBSession | None = db if isinstance(db, DBSession) else getattr(db, "scorer_db", None)
         self.llm = llm or LLMClient()
 
-        self._session_id: Optional[int] = None
-        self._artifact_id: Optional[int] = None
+        self._session_id: Optional[int | str] = None
+        self._artifact_id: Optional[int | str] = None
         self._resume_text: str = ""
         self._plan: dict = {}
         self._context: Optional[ConversationContext] = None
@@ -129,16 +136,20 @@ class ResumeInterviewEngine:
             return INTERVIEW_PHASES[self._phase_index]
         return "closing"
 
-    def start_from_resume(self, artifact_id: int) -> dict:
+    def start_from_resume(self, artifact_id: int | str, artifact: Optional[dict] = None) -> dict:
         """
         Start an interview from an uploaded resume artifact.
         Extracts context and produces a resume-specific opening question.
-        """
-        artifact = DocumentArtifactRepository.get(self.db, artifact_id)
-        if not artifact or artifact.doc_type != "resume":
-            raise ValueError("No resume document found for the given id.")
 
-        parsed = artifact.parsed_content or {}
+        The caller supplies ``artifact`` when documents are owner-scoped, so this
+        engine never reads another owner's resume.
+        """
+        if artifact is None:
+            row = DocumentArtifactRepository.get(self.db, int(artifact_id))
+            if not row or row.doc_type != "resume":
+                raise ValueError("No resume document found for the given id.")
+            artifact = {"parsed_content": row.parsed_content or {}}
+        parsed = dict(artifact.get("parsed_content") or {})
         self._resume_text = parsed.get("full_text", "").strip()
         if not self._resume_text:
             raise ValueError("The resume has no extractable text.")
@@ -148,16 +159,8 @@ class ResumeInterviewEngine:
         # Extract interview plan from the resume
         self._plan = self._extract_plan()
 
-        # Create the session
         target_role = self._plan.get("target_role") or "the role"
-        session = SessionRepository.create(
-            self.db,
-            session_type="resume_interview",
-            topic=f"Resume interview — {target_role}",
-            difficulty_level=4,
-        )
-        self._session_id = session.id
-        DocumentArtifactRepository.attach_session(self.db, artifact_id, session.id)
+        self._topic = f"Resume interview — {target_role}"
 
         # Build the interviewer context
         system_prompt = self._build_system_prompt(self.current_phase)
@@ -181,6 +184,20 @@ class ResumeInterviewEngine:
             "timestamp": datetime.utcnow().isoformat(),
         })
 
+        if self.persistence is not None:
+            self._session_id = self.persistence.create(
+                title=self._topic, difficulty=4, state=self.snapshot()
+            )
+        else:
+            session = SessionRepository.create(
+                self.db,
+                session_type="resume_interview",
+                topic=self._topic,
+                difficulty_level=4,
+            )
+            self._session_id = session.id
+            DocumentArtifactRepository.attach_session(self.db, int(artifact_id), session.id)
+
         return {
             "session_id": self._session_id,
             "opening_message": opening,
@@ -188,6 +205,55 @@ class ResumeInterviewEngine:
             "target_role": target_role,
             "candidate_name": self._plan.get("candidate_name", ""),
         }
+
+    def snapshot(self) -> dict:
+        """Return the durable state needed to resume this interview elsewhere."""
+        context = self._context or ConversationContext(system_prompt="")
+        return {
+            "schema_version": 1,
+            "mode_kind": "resume_interview",
+            "topic": getattr(self, "_topic", ""),
+            "artifact_id": self._artifact_id,
+            "resume_text": self._resume_text[:20_000],
+            "plan": self._plan,
+            "phase_index": self._phase_index,
+            "turns_in_phase": self._turns_in_phase,
+            "metrics": self._agg.to_dict(),
+            "system_prompt": context.system_prompt,
+            "context_messages": [
+                {"role": message.role, "content": message.content}
+                for message in context.messages
+            ],
+            "transcript": list(self._transcript),
+        }
+
+    @classmethod
+    def rehydrate(cls, persistence: Any, session_id: str | int, llm: Optional[LLMClient] = None) -> "ResumeInterviewEngine":
+        """Rebuild a resume interview, including phase progress, from durable state."""
+        from app.llm_client import Message
+        from app.speech_analysis import SpeechMetrics
+
+        snapshot = persistence.load(session_id)
+        state = snapshot.state
+        engine = cls(persistence, llm=llm)
+        engine._session_id = snapshot.session_id
+        engine._topic = str(state.get("topic") or "")
+        engine._artifact_id = state.get("artifact_id")
+        engine._resume_text = str(state.get("resume_text") or "")
+        engine._plan = dict(state.get("plan") or {})
+        engine._phase_index = int(state.get("phase_index") or 0)
+        engine._turns_in_phase = int(state.get("turns_in_phase") or 0)
+        engine._context = ConversationContext(system_prompt=str(state.get("system_prompt") or ""))
+        engine._context.messages = [
+            Message(role=str(item.get("role") or "user"), content=str(item.get("content") or ""))
+            for item in state.get("context_messages") or []
+        ]
+        engine._transcript = [dict(entry) for entry in snapshot.transcript]
+        engine._agg = SpeechMetrics()
+        for key, value in dict(state.get("metrics") or {}).items():
+            if hasattr(engine._agg, key):
+                setattr(engine._agg, key, value)
+        return engine
 
     def send_message(self, user_text: str, audio_bytes: Optional[bytes] = None, src_ext: str = "webm") -> dict:
         """
@@ -264,25 +330,104 @@ class ResumeInterviewEngine:
         self._agg.pace_verdict = _pace_verdict(self._agg.words_per_minute)
 
     def end(self) -> dict:
-        """
-        Finalize the interview and score it strictly.
-        """
-        if self._session_id:
-            SessionRepository.complete(self.db, self._session_id, self._transcript)
-
+        """Score first, then complete only a valid evidence-backed interview."""
+        if self.current_phase != "closing":
+            raise SessionEvidenceError(
+                "Complete every interview phase through closing before requesting a report. "
+                "No report was saved."
+            )
         self._finalize_metrics()
+        required_phases = (
+            "introduction",
+            "experience",
+            "projects",
+            "technical",
+            "behavioral",
+        )
+        metrics = self._agg.to_dict()
+        duration = float(metrics.get("duration_seconds") or 0.0)
 
-        scorer = StrictScorer(self.db, self.llm)
-        score: StrictScore = scorer.score_interview(
+        if self.persistence is None:
+            require_report_eligibility(
+                self._transcript,
+                speaking_duration_seconds=duration,
+                minimum_turns=self.MINIMUM_TURNS,
+                required_phases=required_phases,
+            )
+            report = self._score_report(metrics)
+            if self._session_id:
+                SessionRepository.complete(
+                    self.db,
+                    self._session_id,
+                    self._transcript,
+                    speaking_duration_seconds=duration,
+                    minimum_turns=self.MINIMUM_TURNS,
+                    required_phases=required_phases,
+                )
+            return report
+
+        # Phase coverage is checked before any paid scoring runs.
+        require_report_eligibility(
+            self._transcript,
+            speaking_duration_seconds=duration,
+            minimum_turns=self.MINIMUM_TURNS,
+            required_phases=required_phases,
+        )
+        claim = self.persistence.claim_finalization(self._session_id)
+        if claim.is_replay:
+            return dict(claim.replay_response or {})
+        try:
+            checkpoint = dict(claim.state.get("finalization_payload") or {})
+            if checkpoint:
+                report = checkpoint
+            else:
+                with self.persistence.heartbeat(self._session_id, claim):
+                    report = self._score_report(metrics)
+                checkpoint_state = self.snapshot()
+                checkpoint_state["finalization_status"] = "processing"
+                checkpoint_state["finalization_payload"] = report
+                self.persistence.checkpoint_finalization(self._session_id, claim, checkpoint_state)
+            return self.persistence.finalize(
+                self._session_id,
+                claim,
+                self.snapshot(),
+                report,
+                transcript=self._transcript,
+                minimum_turns=self.MINIMUM_TURNS,
+                speaking_duration_seconds=duration,
+            )
+        except Exception:
+            self.persistence.release_finalization(self._session_id, claim)
+            raise
+
+    def abandon(self) -> dict:
+        """Close an unfinished interview without a report or progress credit."""
+        if not self._session_id:
+            raise RuntimeError("Interview not started.")
+        if self.persistence is None:
+            session = SessionRepository.abandon(self.db, self._session_id, self._transcript)
+            return {
+                "session_id": self._session_id,
+                "status": session.status if session else "abandoned",
+                "report": None,
+            }
+        return self.persistence.abandon(self._session_id)
+
+    def _score_report(self, metrics: dict) -> dict:
+        """Produce the strict report without writing durable side effects."""
+        score: StrictScore = StrictScorer(
+            self.persistence.scorer_db if self.persistence is not None else self.db,
+            self.llm,
+        ).score_interview(
             session_id=self._session_id,
             resume_summary=self._resume_summary(),
             transcript_text=self._transcript_text(),
             metrics_block=self._agg.summary_for_prompt(),
-            metrics=self._agg.to_dict(),
+            metrics=metrics,
+            persist=self.persistence is None,
         )
-
         return {
-            "session_id": self._session_id,
+            "session_id": str(self._session_id),
             "mode": "resume_interview",
             "overall_score": score.overall_score,
             "category_scores": score.category_scores,

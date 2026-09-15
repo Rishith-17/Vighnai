@@ -7,8 +7,9 @@
  * the backend doesn't supply the extras.
  */
 
-import { useState, useRef, useCallback } from "react";
-import { StrictReportData, SocialMoment, retrySocialMoment, SocialMomentRetry } from "../api";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { type StrictReportData, type SocialMoment, retrySocialMoment, type SocialMomentRetry } from "../api";
+import { trackTelemetry, trackTelemetryOnce } from "../telemetry";
 import { useRealtimeVoice } from "../hooks/useRealtimeVoice";
 import { speak, stopSpeaking } from "../lib/speak";
 
@@ -51,10 +52,14 @@ export function SocialReportView({ report, sessionId, personaName, onDone, onVie
   const skills = report.skills || {};
   const overall = Math.round(report.overall_score);
 
+  useEffect(() => {
+    void trackTelemetryOnce(`report:social:${sessionId}`, { event_name: "report_opened", mode: "social" });
+  }, [sessionId]);
+
   return (
     <div className="strict-report social-report">
       <div className="report-header">
-        <h2>Your Charisma Report</h2>
+        <h2>Your Mehfil report</h2>
         <div className={`score-ring ${scoreClass(overall)}`}>
           <span className="score-num">{overall}</span>
           <span className="score-max">/100</span>
@@ -126,7 +131,7 @@ export function SocialReportView({ report, sessionId, personaName, onDone, onVie
       {report.category_scores && Object.keys(report.category_scores).length > 0 && (
         <div className="report-section category-breakdown">
           <h3>Skill breakdown</h3>
-          {Object.entries(report.category_scores).map(([key, score]) => (
+          {Object.entries(report.category_scores).map(([key, score]) => score === null ? null : (
             <div key={key} className="category-row">
               <span className="category-label">{key.replace(/_/g, " ")}</span>
               <div className="category-track">
@@ -192,6 +197,7 @@ function MomentCard({
   const startRetry = useCallback(async () => {
     setErr(null);
     setResult(null);
+    void trackTelemetry({ event_name: "retry_selected", mode: "social" });
     if (personaLine) await speak(personaLine);
     activeRef.current = true;
     setRetryState("listening");

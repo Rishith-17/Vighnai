@@ -2,7 +2,45 @@
  * API client for communicating with the Python backend sidecar.
  */
 
-const SIDECAR_URL = "http://localhost:8741";
+import {
+  isConversationalMode,
+  type ConversationalModeId,
+  type ModeId,
+  type PersistedModeId,
+} from "./modes";
+import { trackFirstTurn, trackTelemetry, type SessionStartSource } from "./telemetry";
+import { apiFetch } from "./lib/apiClient";
+
+// In the Vite LAN setup, requests use the same browser origin and are proxied to
+// the loopback-only backend. A deployed build can explicitly supply its API URL.
+const IS_TEST_RUNTIME = import.meta.env.MODE === "test";
+const SIDECAR_URL = IS_TEST_RUNTIME ? "" : (import.meta.env.VITE_API_BASE_URL ?? "");
+
+function requireValidSession<T>(data: T): T {
+  const sessionId = (data as { session_id?: unknown } | null)?.session_id;
+  const validNumber = Number.isInteger(sessionId) && (sessionId as number) > 0;
+  const validOpaque = typeof sessionId === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(sessionId);
+  if (!validNumber && !validOpaque) {
+    throw new Error("Backend returned an invalid session_id");
+  }
+  return data;
+}
+
+function recordSessionStart<T>(mode: ModeId, source: SessionStartSource, data: T): T {
+  const validData = requireValidSession(data);
+  void trackTelemetry({ event_name: "session_started", mode, source });
+  return validData;
+}
+
+function recordSessionCompletion<T>(mode: ModeId, data: T): T {
+  void trackTelemetry({ event_name: "session_completed", mode });
+  return data;
+}
+
+function recordFirstUserTurn<T extends { user_text?: string }>(mode: ModeId, sessionId: number | string, data: T): T {
+  void trackFirstTurn(mode, `${mode}:${sessionId}`, data.user_text ?? "");
+  return data;
+}
 
 // ── Types ──
 
@@ -21,7 +59,7 @@ export interface HomeData {
 }
 
 export interface DailyPlanItem {
-  mode: string;
+  mode: ConversationalModeId;
   topic: string;
   duration_minutes: number;
   description: string;
@@ -37,12 +75,15 @@ export interface SessionSummaryItem {
 }
 
 export interface CoachRecommendation {
-  mode: string;
+  mode: ConversationalModeId;
   topic: string;
   reason: string;
   difficulty: number;
   duration_minutes: number;
   exercise_description: string;
+  basis: "history" | "goal" | "baseline";
+  confidence: "strong" | "limited" | "starting";
+  evidence: { kind: string; label: string }[];
 }
 
 export interface ConversationResponse {
@@ -51,9 +92,122 @@ export interface ConversationResponse {
   audio_base64: string;
 }
 
+export type AdaptiveInterviewType =
+  | "recruiter"
+  | "behavioral"
+  | "technical"
+  | "hiring_manager"
+  | "system_design"
+  | "full";
+export type AdaptiveInterviewRoleFamily =
+  | "software"
+  | "data"
+  | "product"
+  | "design"
+  | "sales"
+  | "marketing"
+  | "finance"
+  | "consulting"
+  | "campus";
+export type AdaptiveInterviewSeniority = "entry" | "mid" | "senior" | "lead";
+export type AdaptiveInterviewDuration = 10 | 20 | 30 | 45 | 60;
+
+export interface AdaptiveInterviewSetup {
+  interview_type: AdaptiveInterviewType;
+  role_family: AdaptiveInterviewRoleFamily;
+  target_role: string;
+  seniority: AdaptiveInterviewSeniority;
+  duration: AdaptiveInterviewDuration;
+  difficulty: number;
+  resume_artifact_id?: number | string;
+  job_description?: string;
+}
+
+export interface AdaptiveInterviewRound {
+  id: string;
+  label: string;
+  objectives: string[];
+  turn_budget: number;
+  duration_minutes: number;
+  max_probes: number;
+}
+
+export interface AdaptiveInterviewBlueprint {
+  schema_version: number;
+  interview_type: AdaptiveInterviewType;
+  role_family: AdaptiveInterviewRoleFamily;
+  target_role: string;
+  seniority: AdaptiveInterviewSeniority;
+  duration_minutes: number;
+  initial_difficulty: number;
+  total_turn_budget: number;
+  max_probes: number;
+  role_competencies: string[];
+  rounds: AdaptiveInterviewRound[];
+  spoken_only: boolean;
+}
+
+export interface AdaptiveInterviewStartResponse {
+  session_id: string;
+  access_token: string;
+  opening_message: string;
+  phase: string;
+  round: string;
+  competency: string;
+  difficulty: number;
+  blueprint: AdaptiveInterviewBlueprint;
+}
+
+export interface AdaptiveInterviewMessageResponse extends ConversationResponse {
+  phase: string;
+  round: string;
+  competency: string;
+  turn_count: number;
+  difficulty: number;
+  recommended_action: string;
+  answer_summary: string;
+  is_closing: boolean;
+}
+
+export interface AdaptiveInterviewTranscriptEntry {
+  role: "assistant" | "user";
+  text: string;
+  timestamp?: string;
+  round?: string;
+}
+
+export interface AdaptiveInterviewBlueprintProgress {
+  current_round_number: number;
+  total_rounds: number;
+  completed_rounds: number;
+  turns_used: number;
+  total_turn_budget: number;
+}
+
+export interface AdaptiveInterviewState {
+  session_id: string;
+  status: string;
+  current_round: string;
+  current_round_label: string;
+  current_competency: string;
+  turn_count: number;
+  difficulty: number;
+  is_closing: boolean;
+  blueprint_progress: AdaptiveInterviewBlueprintProgress;
+  transcript: AdaptiveInterviewTranscriptEntry[];
+}
+
+export interface ModeProgressData {
+  latest_score: number;
+  previous_score: number | null;
+  sample_size: number;
+  last_assessed_at: string | null;
+}
+
 export interface ProgressData {
   trends: Record<string, { score: number; recorded_at: string | null }[]>;
   current_scores: Record<string, number>;
+  mode_progress?: Record<string, ModeProgressData>;
   recurring_weaknesses: { text: string; correction: string; frequency: number; category: string }[];
   recent_improvements: string[];
   session_counts: Record<string, number>;
@@ -61,9 +215,21 @@ export interface ProgressData {
     session_id: number;
     mode: string;
     overall_score: number;
-    category_scores: Record<string, number>;
+    category_scores: Record<string, number | null>;
     top_actions: string[];
     created_at: string | null;
+  }[];
+}
+
+export interface ModeProgressDetail {
+  mode: string;
+  reports: {
+    session_id: number;
+    created_at: string | null;
+    overall_score: number;
+    category_scores: Record<string, number | null>;
+    strengths: string[];
+    top_actions: string[];
   }[];
 }
 
@@ -98,14 +264,14 @@ export interface PresentationPlan {
 }
 
 export interface PresentationUploadResponse {
-  artifact_id: number;
+  artifact_id: number | string;
   filename: string;
   slide_count: number;
   slides: SlideInfo[];
 }
 
 export interface PresentationStartResponse {
-  session_id: number;
+  session_id: number | string;
   mode: string;
   slides_in_scope: SlideInfo[];
   total_slides: number;
@@ -122,35 +288,98 @@ export interface QAQuestionResponse {
 }
 
 export interface ResumeUploadResponse {
-  artifact_id: number;
+  artifact_id: number | string;
   filename: string;
   sections: string[];
   char_count: number;
 }
 
 export interface ResumeInterviewStartResponse {
-  session_id: number;
+  session_id: number | string;
   opening_message: string;
   phase: string;
   target_role: string;
   candidate_name: string;
 }
 
+/** Azure pronunciation assessment returned for an individual recording or final report. */
+export type PronunciationAssessmentStatus = "available" | "partial" | "unavailable";
+
+export interface DifficultPronunciationWord {
+  word: string;
+  accuracy_score?: number | null;
+  error_type?: string | null;
+  section_id?: string | null;
+}
+
+export interface PronunciationAssessment {
+  status: PronunciationAssessmentStatus;
+  reason?: string | null;
+  locale?: string | null;
+  accuracy_score: number | null;
+  fluency_score: number | null;
+  prosody_score: number | null;
+  pronunciation_score: number | null;
+  azure_recognition_text?: string | null;
+  assessed_word_count: number;
+  assessed_phoneme_count: number;
+  assessed_duration_seconds: number;
+  included_sections: string[];
+  excluded_sections: string[];
+  difficult_words: DifficultPronunciationWord[];
+}
+
+export interface CommunicationDimension {
+  score: number;
+  feedback: string;
+  provenance: "inferred";
+}
+
+export interface VocabularyRecommendation {
+  source_type: "transcript_replacement" | "topic_term";
+  original_phrase: string;
+  suggested_term: string;
+  simple_meaning: string;
+  relevance: string;
+  topic_example: string;
+  usage_warning: string;
+}
+
+export interface SaveVocabularyResponse {
+  id: number | string;
+  word: string;
+  saved: boolean;
+  already_saved: boolean;
+}
+
+export interface TarkDefenseSummary {
+  completion: "complete" | "partial";
+  completion_reason: string;
+  main_exchanges: number;
+  cross_examination_exchanges: number;
+  coverage: Record<string, "UNKNOWN" | "OBSERVED">;
+  defense_maturity: Record<string, "UNKNOWN" | "OBSERVED" | "CONCERN">;
+}
+
 /** Strict 0-100 scoring report shared by presentation, resume-interview, and fundamentals modes. */
 export interface StrictReportData {
-  session_id: number;
-  mode: string;
+  session_id: number | string;
+  mode: PersistedModeId;
   overall_score: number; // 0-100
-  category_scores: Record<string, number>; // 0-100 each
+  category_scores: Record<string, number | null>; // 0-100 each; null means not assessed
   top_actions: string[];
   strengths: string[];
   confidence_note: string;
   summary: string;
   corrected_examples?: { you_said: string; better: string; why: string }[];
   metrics?: SpeechMetricsData;
+  pronunciation_assessment?: PronunciationAssessment;
+  communication_dimensions?: Record<string, CommunicationDimension>;
+  vocabulary_recommendations?: VocabularyRecommendation[];
   green_flags?: string[];   // social mode
   red_flags?: string[];     // social mode
   poke_holes?: string[];    // project-defense mode
+  defense_summary?: TarkDefenseSummary; // project-defense mode
   // Social coached-rehearsal extras
   moments?: SocialMoment[];
   objective?: string;
@@ -210,7 +439,7 @@ export interface SpeechMetricsData {
 // ── Fundamentals mode ──
 
 export interface FundamentalsStartResponse {
-  session_id: number;
+  session_id: number | string;
   prompt: string;
   instruction: string;
 }
@@ -223,6 +452,10 @@ export interface FundamentalsSegmentResponse {
   pace_verdict: string;
   filler_count: number;
   user_text: string;
+  client_section_id?: string;
+  replayed?: boolean;
+  metrics?: SpeechMetricsData;
+  pronunciation?: PronunciationAssessment;
 }
 
 // ── Slide content generation ──
@@ -253,66 +486,276 @@ export interface SlideScriptResponse {
 // ── API Calls ──
 
 export async function checkHealth(): Promise<HealthResponse> {
-  const res = await fetch(`${SIDECAR_URL}/health`);
+  const res = await apiFetch(`${SIDECAR_URL}/health`);
   if (!res.ok) throw new Error("Backend unavailable");
   return res.json();
 }
 
 export async function getHomeData(): Promise<HomeData> {
-  const res = await fetch(`${SIDECAR_URL}/api/home`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/home`);
   if (!res.ok) throw new Error("Failed to load home data");
-  return res.json();
+  const data = await res.json() as HomeData;
+  data.daily_plan = data.daily_plan.filter((item) => isConversationalMode(item.mode));
+  return data;
 }
 
 export async function getCoachRecommendation(): Promise<CoachRecommendation> {
-  const res = await fetch(`${SIDECAR_URL}/api/home/coach-me`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/home/coach-me`);
   if (!res.ok) throw new Error("Failed to get recommendation");
-  return res.json();
+  const data = await res.json() as CoachRecommendation;
+  if (!isConversationalMode(data.mode)) throw new Error("Unsupported recommendation mode");
+  return data;
 }
 
-export async function startSession(mode: string, topic: string = ""): Promise<{ session_id: number }> {
-  const res = await fetch(`${SIDECAR_URL}/api/session/start`, {
+const ADAPTIVE_INTERVIEW_TYPES: readonly AdaptiveInterviewType[] = [
+  "recruiter", "behavioral", "technical", "hiring_manager", "system_design", "full",
+];
+const ADAPTIVE_ROLE_FAMILIES: readonly AdaptiveInterviewRoleFamily[] = [
+  "software", "data", "product", "design", "sales", "marketing", "finance", "consulting", "campus",
+];
+const ADAPTIVE_SENIORITIES: readonly AdaptiveInterviewSeniority[] = ["entry", "mid", "senior", "lead"];
+const ADAPTIVE_DURATIONS: readonly AdaptiveInterviewDuration[] = [10, 20, 30, 45, 60];
+
+function normalizeInterviewSessionId(sessionId: number | string): string {
+  if (typeof sessionId === "number") {
+    if (Number.isInteger(sessionId) && sessionId > 0) return String(sessionId);
+    throw new Error("A valid interview session_id is required");
+  }
+  const normalized = sessionId.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(normalized)) {
+    throw new Error("A valid interview session_id is required");
+  }
+  return normalized;
+}
+
+function requireInterviewCapability(sessionId: number | string, accessToken: string): string {
+  normalizeInterviewSessionId(sessionId);
+  const token = accessToken.trim();
+  if (!token) throw new Error("A nonempty interview access token is required");
+  return token;
+}
+
+function validateAdaptiveInterviewSetup(setup: AdaptiveInterviewSetup): AdaptiveInterviewSetup {
+  if (!ADAPTIVE_INTERVIEW_TYPES.includes(setup.interview_type)) throw new Error("Unsupported interview type");
+  if (!ADAPTIVE_ROLE_FAMILIES.includes(setup.role_family)) throw new Error("Unsupported role family");
+  if (!ADAPTIVE_SENIORITIES.includes(setup.seniority)) throw new Error("Unsupported seniority");
+  if (!ADAPTIVE_DURATIONS.includes(setup.duration)) throw new Error("Unsupported interview duration");
+  if (setup.interview_type === "full" && setup.duration < 20) {
+    throw new Error("A full interview requires at least 20 minutes.");
+  }
+  if (!Number.isInteger(setup.difficulty) || setup.difficulty < 1 || setup.difficulty > 5) {
+    throw new Error("Difficulty must be between 1 and 5.");
+  }
+  const targetRole = setup.target_role.trim();
+  if (!targetRole || targetRole.length > 200) throw new Error("Target role is required and must be at most 200 characters.");
+  if ((setup.job_description ?? "").length > 6000) throw new Error("Job description must be at most 6000 characters.");
+  if (setup.resume_artifact_id !== undefined) {
+    // Artifact IDs are opaque server-owned values, so they are only validated
+    // for shape here and never constructed by the client.
+    normalizeSessionId(setup.resume_artifact_id, "resume artifact");
+  }
+  return { ...setup, target_role: targetRole, job_description: setup.job_description?.trim() || undefined };
+}
+
+export async function startSession(
+  mode: ConversationalModeId,
+  topic: string = "",
+): Promise<{ session_id: number | string }> {
+  if (mode === "interview") throw new Error("Mulaqat uses the dedicated interview runtime");
+  const res = await apiFetch(`${SIDECAR_URL}/api/conversation/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mode, topic }),
   });
-  if (!res.ok) throw new Error("Failed to start session");
+  if (!res.ok) throw new Error(await extractError(res, "Failed to start session"));
+  const data = await res.json() as { session_id: number | string };
+  return requireValidSession(data);
+}
+
+/** Session IDs are opaque server-owned strings; never construct or guess one. */
+function normalizeSessionId(sessionId: number | string, label: string): string {
+  if (typeof sessionId === "number") {
+    if (Number.isInteger(sessionId) && sessionId > 0) return String(sessionId);
+    throw new Error(`A valid ${label} session_id is required`);
+  }
+  const normalized = sessionId.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(normalized)) {
+    throw new Error(`A valid ${label} session_id is required`);
+  }
+  return normalized;
+}
+
+export async function startAdaptiveInterview(
+  setup: AdaptiveInterviewSetup,
+  launchSource: SessionStartSource = "direct",
+): Promise<AdaptiveInterviewStartResponse> {
+  const body = validateAdaptiveInterviewSetup(setup);
+  const res = await apiFetch(`${SIDECAR_URL}/api/interview/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to start interview"));
+  const raw = await res.json() as Omit<AdaptiveInterviewStartResponse, "session_id"> & { session_id: unknown };
+  const data: AdaptiveInterviewStartResponse = {
+    ...raw,
+    session_id: normalizeInterviewSessionId(raw.session_id as number | string),
+  };
+  if (!data.access_token?.trim()) throw new Error("Backend returned an invalid interview access token");
+  void trackTelemetry({ event_name: "session_started", mode: "interview", source: launchSource });
+  return data;
+}
+
+export async function getAdaptiveInterviewState(
+  sessionId: number | string,
+  accessToken: string,
+): Promise<AdaptiveInterviewState> {
+  const normalizedSessionId = normalizeInterviewSessionId(sessionId);
+  const token = requireInterviewCapability(normalizedSessionId, accessToken);
+  const res = await apiFetch(`${SIDECAR_URL}/api/interview/${normalizedSessionId}/state`, {
+    headers: { "X-Session-Capability": token },
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to recover interview"), res.status);
   return res.json();
 }
 
-export async function endSession(sessionId: number): Promise<unknown> {
-  const res = await fetch(`${SIDECAR_URL}/api/session/${sessionId}/end`, { method: "POST" });
-  if (!res.ok) throw new Error("Failed to end session");
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export async function endAdaptiveInterview(
+  sessionId: number | string,
+  accessToken: string,
+): Promise<StrictReportData> {
+  const normalizedSessionId = normalizeInterviewSessionId(sessionId);
+  const token = requireInterviewCapability(normalizedSessionId, accessToken);
+  const res = await apiFetch(`${SIDECAR_URL}/api/interview/${normalizedSessionId}/end`, {
+    method: "POST",
+    headers: { "X-Session-Capability": token },
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score interview"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("interview", data);
+}
+
+export async function abandonAdaptiveInterview(
+  sessionId: number | string,
+  accessToken: string,
+): Promise<unknown> {
+  const normalizedSessionId = normalizeInterviewSessionId(sessionId);
+  const token = requireInterviewCapability(normalizedSessionId, accessToken);
+  const res = await apiFetch(`${SIDECAR_URL}/api/interview/${normalizedSessionId}/abandon`, {
+    method: "POST",
+    headers: { "X-Session-Capability": token },
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to abandon interview"));
+  return res.json();
+}
+
+export async function endSession(sessionId: number | string): Promise<unknown> {
+  const normalized = normalizeSessionId(sessionId, "conversation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/conversation/${encodeURIComponent(normalized)}/end`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end session"), res.status);
+  return res.json();
+}
+
+export async function abandonSession(sessionId: number | string): Promise<unknown> {
+  const normalized = normalizeSessionId(sessionId, "conversation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/conversation/${encodeURIComponent(normalized)}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end session"), res.status);
   return res.json();
 }
 
 export async function sendAudioMessage(
   audioBlob: Blob,
-  sessionId: number | null,
-  mode: string = "conversation"
-): Promise<ConversationResponse> {
+  sessionId: number | string | null,
+  mode: ConversationalModeId = "conversation",
+  interviewAccessToken?: string,
+  clientTurnId?: string,
+): Promise<ConversationResponse | AdaptiveInterviewMessageResponse> {
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  if (sessionId !== null) formData.append("session_id", sessionId.toString());
+
+  if (mode === "interview") {
+    const normalizedSessionId = normalizeInterviewSessionId(sessionId ?? "");
+    const token = requireInterviewCapability(normalizedSessionId, interviewAccessToken ?? "");
+    const turnId = clientTurnId?.trim() || crypto.randomUUID();
+    formData.append("session_id", normalizedSessionId);
+    formData.append("client_turn_id", turnId);
+
+    // A committed response can be lost at the transport boundary. Retry once
+    // with the same turn ID so the backend replays instead of advancing twice.
+    let res: Response | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        res = await apiFetch(`${SIDECAR_URL}/api/interview/message`, {
+          method: "POST",
+          headers: { "X-Session-Capability": token },
+          body: formData,
+        });
+        if (res.ok || res.status < 500) break;
+      } catch (requestError) {
+        if (attempt === 1) throw requestError;
+      }
+    }
+    if (!res) throw new Error("Answer failed before the interview server responded");
+    if (!res.ok) throw new ApiError(await extractError(res, `Answer failed (HTTP ${res.status})`), res.status);
+    const data = await res.json() as AdaptiveInterviewMessageResponse;
+    return recordFirstUserTurn("interview", normalizedSessionId, data);
+  }
+
+  if (sessionId === null) throw new Error("A session_id is required for this mode");
+  const normalizedSessionId = normalizeSessionId(sessionId, "conversation");
+  const turnId = clientTurnId?.trim() || crypto.randomUUID();
+  formData.append("session_id", normalizedSessionId);
+  formData.append("client_turn_id", turnId);
   formData.append("mode", mode);
 
-  const res = await fetch(`${SIDECAR_URL}/api/conversation/message`, {
-    method: "POST",
-    body: formData,
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  // A committed turn can be lost at the transport boundary. Retry once with the
+  // same turn ID so the backend replays instead of charging a second turn.
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/conversation/message`, {
+        method: "POST",
+        body: formData,
+      });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+  if (!res) throw new Error("Message failed before the conversation server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Message failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as ConversationResponse;
+  void trackFirstTurn(mode, `${mode}:${normalizedSessionId}`, data.user_text);
+  return data;
 }
 
-export async function analyzeSession(sessionId: number): Promise<FeedbackData> {
-  const res = await fetch(`${SIDECAR_URL}/api/feedback/${sessionId}/analyze`, { method: "POST" });
-  if (!res.ok) throw new Error("Analysis failed");
-  return res.json();
+export async function analyzeSession(
+  sessionId: number | string,
+  mode: ConversationalModeId,
+): Promise<FeedbackData> {
+  const normalized = normalizeSessionId(sessionId, "conversation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/feedback/${encodeURIComponent(normalized)}/analyze`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Analysis failed"), res.status);
+  const data = await res.json() as FeedbackData;
+  void trackTelemetry({ event_name: "session_completed", mode });
+  return data;
 }
 
 export async function getProgress(): Promise<ProgressData> {
-  const res = await fetch(`${SIDECAR_URL}/api/progress`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/progress`);
   if (!res.ok) throw new Error("Failed to load progress");
+  return res.json();
+}
+
+export async function getModeProgress(mode: string): Promise<ModeProgressDetail> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/progress/modes/${encodeURIComponent(mode)}`);
+  if (!res.ok) throw new Error("Failed to load this mode's assessment details");
   return res.json();
 }
 
@@ -324,7 +767,7 @@ export async function completeOnboarding(data: {
   main_goals: string[];
   preferred_practice_duration: number;
 }): Promise<{ status: string; message: string }> {
-  const res = await fetch(`${SIDECAR_URL}/api/profile/onboarding`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/profile/onboarding`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -338,7 +781,7 @@ export async function prepareTryAgain(
   correction: string,
   explanation: string
 ): Promise<{ correction: string; explanation: string; audio_base64: string; instruction: string }> {
-  const res = await fetch(`${SIDECAR_URL}/api/try-again/prepare`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/try-again/prepare`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ original, correction, explanation }),
@@ -361,7 +804,7 @@ async function extractError(res: Response, fallback: string): Promise<string> {
 export async function uploadPresentation(file: File): Promise<PresentationUploadResponse> {
   const formData = new FormData();
   formData.append("file", file, file.name);
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/upload`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/upload`, {
     method: "POST",
     body: formData,
   });
@@ -370,58 +813,91 @@ export async function uploadPresentation(file: File): Promise<PresentationUpload
 }
 
 export async function startPresentation(
-  artifactId: number,
-  mode: "full" | "slide",
-  slideIndex?: number
+  artifactId: number | string,
+  mode: "full" | "slides",
+  slideIndices?: number[],
+  launchSource: SessionStartSource = "direct",
 ): Promise<PresentationStartResponse> {
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/start`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ artifact_id: artifactId, mode, slide_index: slideIndex ?? null }),
+    body: JSON.stringify({
+      artifact_id: artifactId,
+      mode,
+      slide_indices: mode === "slides" ? slideIndices ?? [] : null,
+    }),
   });
   if (!res.ok) throw new Error(await extractError(res, "Failed to start presentation"));
-  return res.json();
+  const data = await res.json() as PresentationStartResponse;
+  return recordSessionStart("presentation", launchSource, data);
 }
 
 /** Send a chunk of spoken delivery (silent — no AI response). */
 export async function sendPresentationDelivery(
   audioBlob: Blob,
-  sessionId: number
-): Promise<ConversationResponse & { delivery_word_count?: number }> {
+  sessionId: number | string,
+  clientTurnId?: string,
+): Promise<ConversationResponse & { delivery_word_count?: number; replayed?: boolean }> {
+  const normalized = normalizeSessionId(sessionId, "presentation");
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  formData.append("session_id", sessionId.toString());
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/message`, {
-    method: "POST",
-    body: formData,
-  });
-  if (!res.ok) throw new Error(await extractError(res, `Delivery failed (HTTP ${res.status})`));
-  return res.json();
+  formData.append("session_id", normalized);
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/presentation/message`, { method: "POST", body: formData });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+  if (!res) throw new Error("Delivery failed before the presentation server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Delivery failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as ConversationResponse & { delivery_word_count?: number; replayed?: boolean };
+  return recordFirstUserTurn("presentation", normalized, data);
 }
 
-export async function startPresentationQA(sessionId: number): Promise<QAQuestionResponse> {
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/${sessionId}/qa/start`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to start Q&A"));
+export async function startPresentationQA(sessionId: number | string): Promise<QAQuestionResponse> {
+  const normalized = normalizeSessionId(sessionId, "presentation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/${encodeURIComponent(normalized)}/qa/start`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to start Q&A"), res.status);
   return res.json();
 }
 
 export async function answerPresentationQA(
   audioBlob: Blob,
-  sessionId: number
+  sessionId: number | string,
+  clientTurnId?: string,
 ): Promise<QAQuestionResponse> {
+  const normalized = normalizeSessionId(sessionId, "presentation");
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/${sessionId}/qa/answer`, {
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/${encodeURIComponent(normalized)}/qa/answer`, {
     method: "POST",
     body: formData,
   });
-  if (!res.ok) throw new Error(await extractError(res, `Answer failed (HTTP ${res.status})`));
-  return res.json();
+  if (!res.ok) throw new ApiError(await extractError(res, `Answer failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as QAQuestionResponse;
+  return recordFirstUserTurn("presentation", normalized, data);
 }
 
-export async function finishPresentation(sessionId: number): Promise<StrictReportData> {
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/${sessionId}/finish`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to score presentation"));
+export async function finishPresentation(sessionId: number | string): Promise<StrictReportData> {
+  const normalized = normalizeSessionId(sessionId, "presentation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/${encodeURIComponent(normalized)}/finish`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score presentation"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("presentation", data);
+}
+
+export async function abandonPresentation(
+  sessionId: number | string,
+): Promise<{ session_id: number | string; status: "abandoned"; report: null }> {
+  const normalized = normalizeSessionId(sessionId, "presentation");
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/${encodeURIComponent(normalized)}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end presentation"), res.status);
   return res.json();
 }
 
@@ -430,7 +906,7 @@ export async function finishPresentation(sessionId: number): Promise<StrictRepor
 export async function uploadResume(file: File): Promise<ResumeUploadResponse> {
   const formData = new FormData();
   formData.append("file", file, file.name);
-  const res = await fetch(`${SIDECAR_URL}/api/resume-interview/upload`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/resume-interview/upload`, {
     method: "POST",
     body: formData,
   });
@@ -438,65 +914,149 @@ export async function uploadResume(file: File): Promise<ResumeUploadResponse> {
   return res.json();
 }
 
-export async function startResumeInterview(artifactId: number): Promise<ResumeInterviewStartResponse> {
-  const res = await fetch(`${SIDECAR_URL}/api/resume-interview/start`, {
+export async function startResumeInterview(
+  artifactId: number | string,
+  launchSource: SessionStartSource = "direct",
+): Promise<ResumeInterviewStartResponse> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/resume-interview/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ artifact_id: artifactId }),
   });
   if (!res.ok) throw new Error(await extractError(res, "Failed to start interview"));
-  return res.json();
+  const data = await res.json() as ResumeInterviewStartResponse;
+  return recordSessionStart("resume-interview", launchSource, data);
 }
 
 /** Send a spoken answer; returns the interviewer's next question. */
 export async function sendResumeInterviewMessage(
   audioBlob: Blob,
-  sessionId: number
-): Promise<ConversationResponse & { phase?: string; is_closing?: boolean }> {
+  sessionId: number | string,
+  clientTurnId?: string,
+): Promise<ConversationResponse & { phase?: string; is_closing?: boolean; replayed?: boolean }> {
+  const normalized = normalizeSessionId(sessionId, "resume interview");
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  formData.append("session_id", sessionId.toString());
-  const res = await fetch(`${SIDECAR_URL}/api/resume-interview/message`, {
-    method: "POST",
-    body: formData,
-  });
-  if (!res.ok) throw new Error(await extractError(res, `Answer failed (HTTP ${res.status})`));
-  return res.json();
+  formData.append("session_id", normalized);
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/resume-interview/message`, { method: "POST", body: formData });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+  if (!res) throw new Error("Answer failed before the interview server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Answer failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as ConversationResponse & { phase?: string; is_closing?: boolean; replayed?: boolean };
+  return recordFirstUserTurn("resume-interview", normalized, data);
 }
 
-export async function endResumeInterview(sessionId: number): Promise<StrictReportData> {
-  const res = await fetch(`${SIDECAR_URL}/api/resume-interview/${sessionId}/end`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to score interview"));
+export async function endResumeInterview(sessionId: number | string): Promise<StrictReportData> {
+  const normalized = normalizeSessionId(sessionId, "resume interview");
+  const res = await apiFetch(`${SIDECAR_URL}/api/resume-interview/${encodeURIComponent(normalized)}/end`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score interview"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("resume-interview", data);
+}
+
+export async function abandonResumeInterview(
+  sessionId: number | string,
+): Promise<{ session_id: number | string; status: "abandoned"; report: null }> {
+  const normalized = normalizeSessionId(sessionId, "resume interview");
+  const res = await apiFetch(`${SIDECAR_URL}/api/resume-interview/${encodeURIComponent(normalized)}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end interview"), res.status);
   return res.json();
 }
 
 // ── Fundamentals mode ──
 
-export async function startFundamentals(): Promise<FundamentalsStartResponse> {
-  const res = await fetch(`${SIDECAR_URL}/api/fundamentals/start`, { method: "POST" });
+export async function startFundamentals(
+  launchSource: SessionStartSource = "direct",
+): Promise<FundamentalsStartResponse> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/start`, { method: "POST" });
   if (!res.ok) throw new Error(await extractError(res, "Failed to start fundamentals"));
-  return res.json();
+  const data = await res.json() as FundamentalsStartResponse;
+  return recordSessionStart("fundamentals", launchSource, data);
 }
 
 export async function sendFundamentalsSpeech(
   audioBlob: Blob,
-  sessionId: number
+  sessionId: number | string,
+  clientSectionId?: string,
 ): Promise<FundamentalsSegmentResponse> {
+  const validSessionId = requireValidSession({ session_id: sessionId }).session_id;
+  const sectionId = clientSectionId?.trim() || crypto.randomUUID();
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  formData.append("session_id", sessionId.toString());
-  const res = await fetch(`${SIDECAR_URL}/api/fundamentals/message`, {
-    method: "POST",
-    body: formData,
-  });
+  formData.append("session_id", String(validSessionId));
+  formData.append("client_section_id", sectionId);
+
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/message`, {
+        method: "POST",
+        body: formData,
+      });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+
+  if (!res) throw new Error("Recording failed before the fundamentals server responded");
   if (!res.ok) throw new Error(await extractError(res, `Recording failed (HTTP ${res.status})`));
+  const data = await res.json() as FundamentalsSegmentResponse;
+  return recordFirstUserTurn("fundamentals", sessionId, data);
+}
+
+export async function saveFundamentalsVocabulary(
+  card: VocabularyRecommendation,
+): Promise<SaveVocabularyResponse> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/vocabulary`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(card),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to save vocabulary"));
+  return res.json() as Promise<SaveVocabularyResponse>;
+}
+
+export interface FundamentalsStateResponse {
+  session_id: number | string;
+  status: "active" | "completed" | "abandoned";
+  prompt: string;
+  transcript: { role: string; text: string; timestamp?: string; client_section_id?: string }[];
+  metrics: SpeechMetricsData;
+  pronunciation_assessment?: PronunciationAssessment;
+  section_count: number;
+  report?: StrictReportData | null;
+}
+
+export async function getFundamentalsState(sessionId: number | string): Promise<FundamentalsStateResponse> {
+  const validSessionId = requireValidSession({ session_id: sessionId }).session_id;
+  const res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/${encodeURIComponent(String(validSessionId))}/state`);
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to recover fundamentals session"), res.status);
+  return requireValidSession(await res.json() as FundamentalsStateResponse);
+}
+
+export async function abandonFundamentals(sessionId: number | string): Promise<{ session_id: number | string; status: "abandoned"; report: null }> {
+  const validSessionId = requireValidSession({ session_id: sessionId }).session_id;
+  const res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/${encodeURIComponent(String(validSessionId))}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to abandon fundamentals session"), res.status);
   return res.json();
 }
 
-export async function finishFundamentals(sessionId: number): Promise<StrictReportData> {
-  const res = await fetch(`${SIDECAR_URL}/api/fundamentals/${sessionId}/finish`, { method: "POST" });
+export async function finishFundamentals(sessionId: number | string): Promise<StrictReportData> {
+  const validSessionId = requireValidSession({ session_id: sessionId }).session_id;
+  const res = await apiFetch(`${SIDECAR_URL}/api/fundamentals/${encodeURIComponent(String(validSessionId))}/finish`, { method: "POST" });
   if (!res.ok) throw new Error(await extractError(res, "Failed to score fundamentals"));
-  return res.json();
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("fundamentals", data);
 }
 
 // ── Slide content generation ──
@@ -506,7 +1066,7 @@ export async function generateDeck(
   numSlides: number = 6,
   enrich: boolean = false
 ): Promise<GeneratedDeck> {
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/generate-deck`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/generate-deck`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ topic, num_slides: numSlides, enrich }),
@@ -529,7 +1089,7 @@ export interface TTSResponse {
  */
 export async function fetchTTSAudio(text: string, voice?: string): Promise<string | null> {
   try {
-    const res = await fetch(`${SIDECAR_URL}/api/tts/speak`, {
+    const res = await apiFetch(`${SIDECAR_URL}/api/tts/speak`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, voice: voice ?? null }),
@@ -549,7 +1109,7 @@ export async function generateSlideScript(
   text: string = "",
   enrich: boolean = false
 ): Promise<SlideScriptResponse> {
-  const res = await fetch(`${SIDECAR_URL}/api/presentation/generate-slide-script`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/presentation/generate-slide-script`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ title, bullets, text, enrich }),
@@ -568,7 +1128,7 @@ export interface SocialScenario {
 }
 
 export interface SocialRoleplayStart {
-  session_id: number;
+  session_id: number | string;
   scenario: string;
   scenario_key: string;
   persona_name: string;
@@ -648,19 +1208,24 @@ export interface SocialAdvice {
 }
 
 export async function getSocialScenarios(): Promise<SocialScenario[]> {
-  const res = await fetch(`${SIDECAR_URL}/api/social/scenarios`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/scenarios`);
   if (!res.ok) throw new Error("Failed to load scenarios");
   return (await res.json()).scenarios;
 }
 
-export async function startSocialRoleplay(scenario: string, difficulty: number = 3): Promise<SocialRoleplayStart> {
-  const res = await fetch(`${SIDECAR_URL}/api/social/roleplay/start`, {
+export async function startSocialRoleplay(
+  scenario: string,
+  difficulty: number = 3,
+  launchSource: SessionStartSource = "direct",
+): Promise<SocialRoleplayStart> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/roleplay/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ scenario, difficulty }),
   });
   if (!res.ok) throw new Error(await extractError(res, "Failed to start roleplay"));
-  return res.json();
+  const data = await res.json() as SocialRoleplayStart;
+  return recordSessionStart("social", launchSource, data);
 }
 
 export interface SocialMessageResponse extends ConversationResponse {
@@ -671,45 +1236,75 @@ export interface SocialMessageResponse extends ConversationResponse {
 
 export async function sendSocialMessage(
   audioBlob: Blob,
-  sessionId: number
+  sessionId: number | string,
+  clientTurnId?: string,
 ): Promise<SocialMessageResponse> {
+  const normalized = normalizeSessionId(sessionId, "social");
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
-  formData.append("session_id", sessionId.toString());
-  const res = await fetch(`${SIDECAR_URL}/api/social/roleplay/message`, { method: "POST", body: formData });
-  if (!res.ok) throw new Error(await extractError(res, `Message failed (HTTP ${res.status})`));
-  return res.json();
+  formData.append("session_id", normalized);
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/social/roleplay/message`, { method: "POST", body: formData });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+  if (!res) throw new Error("Message failed before the social server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Message failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as SocialMessageResponse;
+  return recordFirstUserTurn("social", normalized, data);
 }
 
 export async function retrySocialMoment(
-  sessionId: number,
+  sessionId: number | string,
   audioBlob: Blob,
   personaLine: string,
   originalLine: string
 ): Promise<SocialMomentRetry> {
+  const normalized = normalizeSessionId(sessionId, "social");
   const formData = new FormData();
   formData.append("audio", audioBlob, "recording.webm");
   formData.append("persona_line", personaLine);
   formData.append("original_line", originalLine);
-  const res = await fetch(`${SIDECAR_URL}/api/social/roleplay/${sessionId}/moment/retry`, { method: "POST", body: formData });
-  if (!res.ok) throw new Error(await extractError(res, "Retry failed"));
-  return res.json();
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/roleplay/${encodeURIComponent(normalized)}/moment/retry`, { method: "POST", body: formData });
+  if (!res.ok) throw new ApiError(await extractError(res, "Retry failed"), res.status);
+  const data = await res.json() as SocialMomentRetry;
+  if (data.user_text.trim()) {
+    void trackTelemetry({ event_name: "retry_completed", mode: "social" });
+  }
+  return data;
 }
 
 export async function getSocialProgress(): Promise<SocialProgress> {
-  const res = await fetch(`${SIDECAR_URL}/api/social/progress`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/progress`);
   if (!res.ok) throw new Error("Failed to load progress");
   return res.json();
 }
 
-export async function endSocialRoleplay(sessionId: number): Promise<StrictReportData> {
-  const res = await fetch(`${SIDECAR_URL}/api/social/roleplay/${sessionId}/end`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to score session"));
+export async function endSocialRoleplay(sessionId: number | string): Promise<StrictReportData> {
+  const normalized = normalizeSessionId(sessionId, "social");
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/roleplay/${encodeURIComponent(normalized)}/end`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score session"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("social", data);
+}
+
+export async function abandonSocialRoleplay(
+  sessionId: number | string,
+): Promise<{ session_id: number | string; status: "abandoned"; report: null }> {
+  const normalized = normalizeSessionId(sessionId, "social");
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/roleplay/${encodeURIComponent(normalized)}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end session"), res.status);
   return res.json();
 }
 
 export async function getSocialAdvice(situation: string): Promise<SocialAdvice> {
-  const res = await fetch(`${SIDECAR_URL}/api/social/advice`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/social/advice`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ situation }),
@@ -737,11 +1332,13 @@ export interface ProjectInfo {
 }
 
 export interface ProjectDefenseStart {
-  session_id: number;
+  session_id: string;
+  access_token: string;
   panel_type: string;
   intensity: number;
   opening_message: string;
   project_title: string;
+  phase: "presentation";
 }
 
 export interface GrillQuestion {
@@ -750,11 +1347,45 @@ export interface GrillQuestion {
   question_index?: number;
   total_questions?: number;
   grill_complete?: boolean;
+  defense_stage?: "main" | "cross_examination" | "complete";
+  main_exchanges?: number;
+  cross_examination_exchanges?: number;
+  main_exchange_range?: [number, number];
+  cross_examination_range?: [number, number];
   user_text?: string;
+  replayed?: boolean;
+}
+
+export interface TarkPublicState {
+  session_id: string;
+  status: "active" | "completed" | "abandoned";
+  phase: "presentation" | "panel_review";
+  panel_type: string;
+  intensity: number;
+  project_title: string;
+  turn_count: number;
+  grill: GrillQuestion | null;
+  transcript: { role: "assistant" | "user"; text: string; timestamp: string; phase: string }[];
+}
+
+function tarkAuthorization(accessToken: string): HeadersInit {
+  return { "X-Session-Capability": accessToken };
+}
+
+function normalizeTarkSessionId(sessionId: number | string): string {
+  if (typeof sessionId === "number") {
+    if (Number.isInteger(sessionId) && sessionId > 0) return String(sessionId);
+    throw new Error("A valid Tark session_id is required");
+  }
+  const normalized = sessionId.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(normalized)) {
+    throw new Error("A valid Tark session_id is required");
+  }
+  return normalized;
 }
 
 export async function getPanelTypes(): Promise<PanelType[]> {
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/panels`);
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/panels`);
   if (!res.ok) throw new Error("Failed to load panels");
   return (await res.json()).panels;
 }
@@ -762,45 +1393,338 @@ export async function getPanelTypes(): Promise<PanelType[]> {
 export async function startProjectDefense(
   project: ProjectInfo,
   panelType: string,
-  intensity: number
+  intensity: number,
+  launchSource: SessionStartSource = "direct",
 ): Promise<ProjectDefenseStart> {
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/start`, {
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ project, panel_type: panelType, intensity }),
   });
   if (!res.ok) throw new Error(await extractError(res, "Failed to start"));
-  return res.json();
+  const raw = await res.json() as Omit<ProjectDefenseStart, "session_id"> & { session_id: number | string };
+  const data: ProjectDefenseStart = {
+    ...raw,
+    session_id: normalizeTarkSessionId(raw.session_id),
+  };
+  return recordSessionStart("project-defense", launchSource, data);
+}
+
+export async function getProjectDefenseState(sessionId: string, accessToken: string): Promise<TarkPublicState> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/${normalizedSessionId}/state`, {
+    headers: tarkAuthorization(accessToken),
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to recover Tark"), res.status);
+  return res.json() as Promise<TarkPublicState>;
+}
+
+async function sendTarkAudio<T>(
+  url: string,
+  audioBlob: Blob,
+  accessToken: string,
+  clientTurnId?: string,
+  sessionId?: string,
+): Promise<T> {
+  const formData = new FormData();
+  formData.append("audio", audioBlob, "recording.webm");
+  if (sessionId !== undefined) formData.append("session_id", String(sessionId));
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(url, {
+        method: "POST",
+        headers: tarkAuthorization(accessToken),
+        body: formData,
+      });
+      if (res.ok || res.status < 500) break;
+    } catch (error) {
+      if (attempt === 1) throw error;
+    }
+  }
+  if (!res) throw new Error("Tark recording failed before the server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Tark recording failed (HTTP ${res.status})`), res.status);
+  return res.json() as Promise<T>;
 }
 
 export async function sendProjectPresentation(
   audioBlob: Blob,
-  sessionId: number
-): Promise<ConversationResponse & { presentation_word_count?: number }> {
-  const formData = new FormData();
-  formData.append("audio", audioBlob, "recording.webm");
-  formData.append("session_id", sessionId.toString());
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/message`, { method: "POST", body: formData });
-  if (!res.ok) throw new Error(await extractError(res, `Delivery failed (HTTP ${res.status})`));
+  sessionId: string,
+  accessToken: string,
+  clientTurnId?: string,
+): Promise<ConversationResponse & { presentation_word_count?: number; replayed?: boolean }> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const data = await sendTarkAudio<ConversationResponse & { presentation_word_count?: number; replayed?: boolean }>(
+    `${SIDECAR_URL}/api/project-defense/message`,
+    audioBlob,
+    accessToken,
+    clientTurnId,
+    normalizedSessionId,
+  );
+  return recordFirstUserTurn("project-defense", normalizedSessionId, data);
+}
+
+export async function startProjectGrill(sessionId: string, accessToken: string): Promise<GrillQuestion> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/${normalizedSessionId}/grill/start`, {
+    method: "POST",
+    headers: tarkAuthorization(accessToken),
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to start Q&A"), res.status);
+  return res.json() as Promise<GrillQuestion>;
+}
+
+export async function answerProjectGrill(
+  audioBlob: Blob,
+  sessionId: string,
+  accessToken: string,
+  clientTurnId?: string,
+): Promise<GrillQuestion> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const data = await sendTarkAudio<GrillQuestion>(
+    `${SIDECAR_URL}/api/project-defense/${normalizedSessionId}/grill/answer`,
+    audioBlob,
+    accessToken,
+    clientTurnId,
+  );
+  return recordFirstUserTurn("project-defense", normalizedSessionId, data);
+}
+
+export async function finishProjectDefense(sessionId: string, accessToken: string): Promise<StrictReportData> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/${normalizedSessionId}/finish`, {
+    method: "POST",
+    headers: tarkAuthorization(accessToken),
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("project-defense", data);
+}
+
+export async function abandonProjectDefense(sessionId: string, accessToken: string): Promise<unknown> {
+  const normalizedSessionId = normalizeTarkSessionId(sessionId);
+  const res = await apiFetch(`${SIDECAR_URL}/api/project-defense/${normalizedSessionId}/abandon`, {
+    method: "POST",
+    headers: tarkAuthorization(accessToken),
+  });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to abandon Tark"), res.status);
   return res.json();
 }
 
-export async function startProjectGrill(sessionId: number): Promise<GrillQuestion> {
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/${sessionId}/grill/start`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to start Q&A"));
+
+// ── Honsla stage-performance rehearsal ──
+
+export type HonslaStageFormat = "anchoring" | "event_hosting" | "speech" | "presentation";
+export type HonslaPracticePath = "own_script" | "direct_speaking" | "generate_script";
+
+export interface HonslaLanguage {
+  id: string;
+  display_name: string;
+}
+
+export type HonslaRehearsalPhase = "script_review" | "practice_workspace";
+
+export interface HonslaGuest {
+  name: string;
+  title_or_honorific: string;
+  introduction_note: string;
+}
+
+export interface HonslaSpeakerAssignment {
+  speaker_name: string;
+  speaking_role: string;
+  responsibility: string;
+}
+
+export interface HonslaScriptBrief {
+  client_operation_id: string;
+  event_title: string;
+  audience: string;
+  occasion: string;
+  desired_duration_minutes: number;
+  tone: string;
+  required_details: string;
+  guests: HonslaGuest[];
+  speaker_assignments: HonslaSpeakerAssignment[];
+}
+
+export interface HonslaEventBrief extends Omit<HonslaScriptBrief, "client_operation_id"> {
+  stage_format?: HonslaStageFormat;
+  selected_language?: string;
+}
+
+export type HonslaSessionId = number | string;
+export const DEFAULT_HONSLA_MAX_SCRIPT_BYTES = 16_000;
+
+export interface HonslaStartResponse {
+  session_id: HonslaSessionId;
+  stage_format: HonslaStageFormat;
+  selected_language: string;
+  practice_path: HonslaPracticePath;
+  rehearsal_phase: HonslaRehearsalPhase;
+  languages: HonslaLanguage[];
+  max_script_bytes: number;
+}
+
+export interface HonslaPronunciationEvidence {
+  eligibility: "eligible" | "unsupported";
+  status: "available" | "partial" | "unavailable" | "unsupported";
+  source: "azure_speech" | null;
+  reason?: string;
+  pronunciation_score?: number | null;
+  accuracy_score?: number | null;
+  fluency_score?: number | null;
+  prosody_score?: number | null;
+}
+
+export interface HonslaSectionResponse {
+  recorded: boolean;
+  user_text: string;
+  client_section_id: string;
+  replayed: boolean;
+  metrics: SpeechMetricsData;
+  pronunciation_evidence: HonslaPronunciationEvidence;
+}
+
+export interface HonslaReport {
+  session_id: HonslaSessionId;
+  mode: "honsla_rehearsal";
+  report_language: string;
+  stage_format: HonslaStageFormat;
+  practice_path: HonslaPracticePath;
+  summary: string;
+  strengths: string[];
+  delivery_feedback: string[];
+  improvement_guidance: string[];
+  stage_format_feedback: string[];
+  stronger_lines: { original: string; suggestion: string; reason: string }[];
+  confidence_note: string;
+  scorecards: Record<string, { value: number | null; source: string | null; status: string }>;
+  metrics: SpeechMetricsData;
+  pronunciation_evidence: HonslaPronunciationEvidence;
+  provider_status: { status: string; provider: string };
+  replayed?: boolean;
+}
+
+export interface HonslaState {
+  session_id: HonslaSessionId;
+  status: "active" | "completed" | "abandoned";
+  stage_format: HonslaStageFormat;
+  selected_language: string;
+  practice_path: HonslaPracticePath;
+  rehearsal_phase: HonslaRehearsalPhase;
+  own_script: string;
+  event_brief: HonslaEventBrief;
+  generated_script: string;
+  sections: { client_section_id: string; status: string; transcript: string; metrics: SpeechMetricsData; pronunciation_evidence: HonslaPronunciationEvidence }[];
+  transcript: { role: "user"; text: string; timestamp: string; client_section_id: string }[];
+  metrics: SpeechMetricsData;
+  report: HonslaReport | null;
+  retention_expires_at?: string | null;
+  max_script_bytes?: number;
+}
+
+export async function getHonslaLanguages(): Promise<HonslaLanguage[]> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/languages`);
+  if (!res.ok) throw new Error(await extractError(res, "Failed to load rehearsal languages"));
+  const data = await res.json() as { languages: HonslaLanguage[] };
+  return data.languages;
+}
+
+export async function startHonsla(
+  setup: { stage_format: HonslaStageFormat; selected_language: string; practice_path: HonslaPracticePath },
+  launchSource: SessionStartSource = "direct",
+): Promise<HonslaStartResponse> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(setup),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to start Honsla rehearsal"));
+  const data = await res.json() as HonslaStartResponse;
+  return recordSessionStart("confidence", launchSource, data);
+}
+
+export async function saveHonslaScript(sessionId: HonslaSessionId, text: string, clientOperationId: string): Promise<{ script: string; source: "own_script" | "generated_script" }> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/script`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, client_operation_id: clientOperationId }),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to save script"));
   return res.json();
 }
 
-export async function answerProjectGrill(audioBlob: Blob, sessionId: number): Promise<GrillQuestion> {
-  const formData = new FormData();
-  formData.append("audio", audioBlob, "recording.webm");
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/${sessionId}/grill/answer`, { method: "POST", body: formData });
-  if (!res.ok) throw new Error(await extractError(res, `Answer failed (HTTP ${res.status})`));
+export async function uploadHonslaScript(sessionId: HonslaSessionId, file: File, clientOperationId: string): Promise<{ script: string; source: "own_script" | "generated_script" }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("client_operation_id", clientOperationId);
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/script/upload`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to upload script"));
   return res.json();
 }
 
-export async function finishProjectDefense(sessionId: number): Promise<StrictReportData> {
-  const res = await fetch(`${SIDECAR_URL}/api/project-defense/${sessionId}/finish`, { method: "POST" });
-  if (!res.ok) throw new Error(await extractError(res, "Failed to score"));
+export async function generateHonslaScript(
+  sessionId: HonslaSessionId,
+  brief: HonslaScriptBrief,
+): Promise<{ generated_script: string; delivery_tips: string[]; outline: Record<string, string>; provider: string; replayed: boolean }> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/generate-script`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(brief),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to generate script"));
+  return res.json();
+}
+
+export async function enterHonslaPractice(sessionId: HonslaSessionId, clientOperationId: string): Promise<HonslaState> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/enter-practice?client_operation_id=${encodeURIComponent(clientOperationId)}`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to open the rehearsal workspace"));
+  return res.json();
+}
+
+export async function returnHonslaToReview(sessionId: HonslaSessionId, clientOperationId: string): Promise<HonslaState> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/return-to-review?client_operation_id=${encodeURIComponent(clientOperationId)}`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to return to script review"));
+  return res.json();
+}
+
+export async function sendHonslaRecording(audioBlob: Blob, sessionId: HonslaSessionId, clientSectionId: string): Promise<HonslaSectionResponse> {
+  const form = new FormData();
+  form.append("audio", audioBlob, "rehearsal.webm");
+  form.append("session_id", String(sessionId));
+  form.append("client_section_id", clientSectionId);
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/honsla/message`, { method: "POST", body: form });
+      if (res.ok || res.status < 500) break;
+    } catch (error) {
+      if (attempt === 1) throw error;
+    }
+  }
+  if (!res) throw new Error("Recording failed before Honsla responded");
+  if (!res.ok) throw new Error(await extractError(res, `Recording failed (HTTP ${res.status})`));
+  const data = await res.json() as HonslaSectionResponse;
+  return recordFirstUserTurn("confidence", sessionId, data);
+}
+
+export async function getHonslaState(sessionId: HonslaSessionId): Promise<HonslaState> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/state`);
+  if (!res.ok) throw new Error(await extractError(res, "Failed to recover Honsla rehearsal"));
+  return res.json();
+}
+
+export async function finishHonsla(sessionId: HonslaSessionId): Promise<HonslaReport> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/finish`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to build Honsla report"));
+  const data = await res.json() as HonslaReport;
+  return recordSessionCompletion("confidence", data);
+}
+
+export async function abandonHonsla(sessionId: HonslaSessionId): Promise<{ session_id: HonslaSessionId; status: "abandoned"; report: null }> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/honsla/${sessionId}/abandon`, { method: "POST" });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to abandon Honsla rehearsal"));
   return res.json();
 }

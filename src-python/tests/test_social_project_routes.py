@@ -4,10 +4,15 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import main
 from app.routes import social as social_route
 from app.routes import project_defense as pd_route
+from app.database import Base, get_db
+from app.dialogue_persistence import SQLDialoguePersistence, dialogue_persistence_factory
 
 
 class SocialLLM:
@@ -67,8 +72,10 @@ class PDLLM:
 
 @pytest.fixture()
 def client(monkeypatch):
+    from tests._evidence import LONG_SPEECH
+
     async def fake_transcribe(audio_bytes, filename):
-        return "This is my spoken response with detail."
+        return LONG_SPEECH
     monkeypatch.setattr("app.audio_transcribe.transcribe_audio", fake_transcribe)
 
     orig_social = social_route.SocialEngine.__init__
@@ -77,7 +84,39 @@ def client(monkeypatch):
                         lambda self, db, llm=None: orig_social(self, db, llm=SocialLLM()))
     monkeypatch.setattr(pd_route.ProjectDefenseEngine, "__init__",
                         lambda self, db, llm=None: orig_pd(self, db, llm=PDLLM()))
-    return TestClient(main.app)
+
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(test_engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+    def override_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def override_dialogue_factory():
+        db = TestingSession()
+        try:
+            yield lambda mode: SQLDialoguePersistence(db, mode)
+        finally:
+            db.close()
+
+    main.app.dependency_overrides[get_db] = override_db
+    main.app.dependency_overrides[dialogue_persistence_factory] = override_dialogue_factory
+    test_client = TestClient(main.app)
+    try:
+        yield test_client
+    finally:
+        pd_route._active_engines.clear()
+        main.app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=test_engine)
+        test_engine.dispose()
 
 
 def test_social_scenarios_and_advice(client):
@@ -102,9 +141,14 @@ def test_social_roleplay_flow(client):
     sid = r.json()["session_id"]
 
     files = {"audio": ("r.webm", b"x" * 3000, "audio/webm")}
-    r = client.post("/api/social/roleplay/message", files=files, data={"session_id": str(sid)})
-    assert r.status_code == 200, r.text
-    assert r.json()["response_text"]
+    for index in range(6):
+        r = client.post(
+            "/api/social/roleplay/message",
+            files=files,
+            data={"session_id": str(sid), "client_turn_id": f"turn-{index + 1}"},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["response_text"]
 
     r = client.post(f"/api/social/roleplay/{sid}/end")
     assert r.status_code == 200, r.text
@@ -120,20 +164,36 @@ def test_project_defense_flow(client):
     })
     assert r.status_code == 200, r.text
     sid = r.json()["session_id"]
+    token = r.json()["access_token"]
+    headers = {"X-Session-Capability": f"{token}"}
 
     files = {"audio": ("r.webm", b"x" * 3000, "audio/webm")}
-    r = client.post("/api/project-defense/message", files=files, data={"session_id": str(sid)})
+    r = client.post(
+        "/api/project-defense/message",
+        files=files,
+        data={"session_id": str(sid), "client_turn_id": "presentation-1", "access_token": token},
+    )
     assert r.status_code == 200, r.text
 
-    r = client.post(f"/api/project-defense/{sid}/grill/start")
+    r = client.post(f"/api/project-defense/{sid}/grill/start", headers=headers)
     assert r.status_code == 200, r.text
     assert r.json()["question"]
 
     files = {"audio": ("r.webm", b"x" * 3000, "audio/webm")}
-    r = client.post(f"/api/project-defense/{sid}/grill/answer", files=files)
-    assert r.status_code == 200, r.text
+    grill_complete = False
+    for index in range(11):
+        r = client.post(
+            f"/api/project-defense/{sid}/grill/answer",
+            files=files,
+            data={"client_turn_id": f"answer-{index + 1}", "access_token": token},
+        )
+        assert r.status_code == 200, r.text
+        grill_complete = bool(r.json().get("grill_complete"))
+        if grill_complete:
+            break
+    assert grill_complete is True
 
-    r = client.post(f"/api/project-defense/{sid}/finish")
+    r = client.post(f"/api/project-defense/{sid}/finish", headers=headers)
     assert r.status_code == 200, r.text
     assert r.json()["overall_score"] == 53
     assert r.json()["poke_holes"]

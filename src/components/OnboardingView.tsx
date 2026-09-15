@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import { completeOnboarding } from "../api";
+import { trackTelemetry } from "../telemetry";
 
 interface OnboardingViewProps {
   onComplete: () => void;
@@ -39,8 +40,10 @@ export function OnboardingView({ onComplete }: OnboardingViewProps) {
         main_goals: goals,
         preferred_practice_duration: duration,
       });
+      void trackTelemetry({ event_name: "onboarding_completed", outcome: "persisted" });
       onComplete();
     } catch {
+      void trackTelemetry({ event_name: "onboarding_completed", outcome: "offline" });
       // Still proceed even if backend fails
       onComplete();
     }

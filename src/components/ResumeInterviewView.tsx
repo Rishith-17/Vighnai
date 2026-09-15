@@ -19,9 +19,11 @@ import {
   StrictReportData,
 } from "../api";
 import { useRealtimeVoice } from "../hooks/useRealtimeVoice";
+import type { SessionStartSource } from "../telemetry";
 import { speak, stopSpeaking } from "../lib/speak";
 import { StrictReportView } from "./StrictReportView";
 import { ModeIntro, MODE_INTROS, MODE_ACCENTS } from "./ModeIntro";
+import { SessionActivityVisual } from "./SessionActivityVisual";
 
 type Stage = "intro" | "upload" | "interview" | "scoring" | "report";
 
@@ -31,12 +33,13 @@ interface TranscriptEntry {
 }
 
 interface ResumeInterviewViewProps {
+  launchSource: SessionStartSource;
   onExit: () => void;
 }
 
 const INTERVIEW_MAX_MS = 5 * 60 * 1000; // 5 minutes
 
-export function ResumeInterviewView({ onExit }: ResumeInterviewViewProps) {
+export function ResumeInterviewView({ launchSource, onExit }: ResumeInterviewViewProps) {
   const [stage, setStage] = useState<Stage>("intro");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +97,7 @@ export function ResumeInterviewView({ onExit }: ResumeInterviewViewProps) {
     setError(null);
     try {
       const uploadData = await uploadResume(file);
-      const s = await startResumeInterview(uploadData.artifact_id);
+      const s = await startResumeInterview(uploadData.artifact_id, launchSource);
       setSession(s);
       sessionRef.current = s;
       setCurrentQuestion(s.opening_message);
@@ -198,7 +201,7 @@ export function ResumeInterviewView({ onExit }: ResumeInterviewViewProps) {
   return (
     <div className="doc-mode-view">
       <div className="doc-mode-header">
-        <h2>Resume Interview</h2>
+        <h2>Parichay — Resume interview</h2>
         <button className="end-btn" onClick={onExit}>Exit</button>
       </div>
 
@@ -246,15 +249,12 @@ export function ResumeInterviewView({ onExit }: ResumeInterviewViewProps) {
 
           {/* Live status orb (hands-free — no record button) */}
           <div className="live-indicator">
-            <div
-              className="live-orb"
-              style={{
-                transform: `scale(${1 + voice.audioLevel * 0.8})`,
-                opacity: voice.state === "recording" ? 1 : 0.55,
-              }}
-            >
-              <div className="orb-inner" />
-            </div>
+            <SessionActivityVisual
+              mode="resume-interview"
+              state={voice.state}
+              audioLevel={voice.audioLevel}
+              inactiveOpacity={0.55}
+            />
             <span className="live-label">{statusLabel[voice.state] || ""}</span>
           </div>
 

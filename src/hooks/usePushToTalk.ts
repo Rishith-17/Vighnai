@@ -22,8 +22,27 @@ interface UsePushToTalkReturn {
   audioLevel: number;
   error: string | null;
   start: () => Promise<void>;
-  stop: () => void;
+  stop: () => Promise<void>;
   setProcessing: (processing: boolean) => void;
+}
+
+interface RecordingCompletion {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (reason: unknown) => void;
+}
+
+function createRecordingCompletion(): RecordingCompletion {
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  // The ordinary Stop control intentionally does not await. Mark the shared
+  // promise handled while preserving rejection for callers that do await it.
+  void promise.catch(() => undefined);
+  return { promise, resolve, reject };
 }
 
 export function usePushToTalk({
@@ -42,6 +61,8 @@ export function usePushToTalk({
   const audioContextRef = useRef<AudioContext | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completionRef = useRef<RecordingCompletion | null>(null);
   const onCompleteRef = useRef(onComplete);
 
   // Keep the latest callback without re-creating start()
@@ -106,34 +127,45 @@ export function usePushToTalk({
         if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
       };
 
-      recorder.onstop = async () => {
-        // Give the final dataavailable event a tick to land before building.
-        await new Promise((r) => setTimeout(r, 0));
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        chunksRef.current = [];
-        cleanup();
+      recorder.onstop = () => {
+        const completion = completionRef.current;
+        void (async () => {
+          try {
+            // Give the final dataavailable event a tick to land before building.
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            const blob = new Blob(chunksRef.current, { type: mimeType });
+            chunksRef.current = [];
+            cleanup();
 
-        // eslint-disable-next-line no-console
-        console.log("[usePushToTalk] segment blob size:", blob.size, "bytes");
+            // eslint-disable-next-line no-console
+            console.log("[usePushToTalk] segment blob size:", blob.size, "bytes");
 
-        if (blob.size < minBlobBytes) {
-          // Too small — treat as no input, return to idle
-          console.warn("[usePushToTalk] blob below min size", minBlobBytes);
-          setStatus("idle");
-          return;
-        }
+            if (blob.size < minBlobBytes) {
+              // Too small is valid no-input, not an upload failure.
+              console.warn("[usePushToTalk] blob below min size", minBlobBytes);
+              completion?.resolve();
+              return;
+            }
 
-        setStatus("processing");
-        try {
-          await onCompleteRef.current(blob);
-        } finally {
-          setStatus((s) => (s === "processing" ? "idle" : s));
-        }
+            setStatus("processing");
+            await onCompleteRef.current(blob);
+            completion?.resolve();
+          } catch (completionError) {
+            completion?.reject(completionError);
+          } finally {
+            if (completionRef.current === completion) completionRef.current = null;
+            mediaRecorderRef.current = null;
+            stopTimerRef.current = null;
+            setStatus("idle");
+          }
+        })();
       };
 
       // Use a timeslice so audio data accumulates during recording. A single
       // final chunk can be lost if the stream is torn down too quickly; the
       // blob is still assembled into one complete WebM at stop().
+      const completion = createRecordingCompletion();
+      completionRef.current = completion;
       recorder.start(250);
       startTimeRef.current = Date.now();
       setStatus("recording");
@@ -141,16 +173,27 @@ export function usePushToTalk({
       const message = err instanceof Error ? err.message : "Failed to access microphone";
       setError(message);
       setStatus("idle");
+      completionRef.current?.resolve();
+      completionRef.current = null;
+      mediaRecorderRef.current = null;
       cleanup();
     }
   }, [cleanup, minBlobBytes]);
 
-  const stop = useCallback(() => {
+  const stop = useCallback((): Promise<void> => {
+    const completion = completionRef.current;
     const rec = mediaRecorderRef.current;
-    if (!rec || rec.state !== "recording") return;
+
+    // Processing callers share the exact upload completion promise. Idle is a
+    // clean no-op so callers can always await stop before continuing.
+    if (!rec || rec.state !== "recording") {
+      return completion?.promise ?? Promise.resolve();
+    }
+    if (stopTimerRef.current !== null) return completion?.promise ?? Promise.resolve();
 
     const elapsed = Date.now() - startTimeRef.current;
     const doStop = () => {
+      stopTimerRef.current = null;
       if (rec.state === "recording") {
         try { rec.requestData(); } catch { /* not all browsers support */ }
         rec.stop();
@@ -158,10 +201,11 @@ export function usePushToTalk({
     };
     // Ensure a minimum capture duration so the container is complete.
     if (elapsed < minDurationMs) {
-      setTimeout(doStop, minDurationMs - elapsed);
+      stopTimerRef.current = setTimeout(doStop, minDurationMs - elapsed);
     } else {
       doStop();
     }
+    return completion?.promise ?? Promise.resolve();
   }, [minDurationMs]);
 
   const setProcessing = useCallback((processing: boolean) => {

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.exc import IntegrityError
 
 from app.models import (
     UserProfile,
@@ -17,7 +18,127 @@ from app.models import (
     CoachingMemory,
     DocumentArtifact,
     StrictReport,
+    AdaptiveInterviewState,
 )
+
+
+class SessionEvidenceError(ValueError):
+    """Raised when an attempt lacks meaningful participant evidence."""
+
+
+# Minimum substance before a communication attempt can be scored/completed.
+# A single "Hello" is not enough to judge communication — the participant must
+# actually speak for a couple of minutes. Tuned to roughly 2+ minutes of genuine
+# speaking (~120 wpm), which reliably rules out trivial start-then-exit attempts.
+MIN_PARTICIPANT_WORDS = 220
+MIN_PARTICIPANT_SPEAKING_SECONDS = 120.0
+
+
+def participant_word_count(transcript: list | None) -> int:
+    """Count Unicode-aware word tokens in meaningful participant turns only."""
+    import re
+    from app.audio_transcribe import is_meaningful_utterance
+
+    total = 0
+    for entry in (transcript or []):
+        if not isinstance(entry, dict) or entry.get("role") != "user":
+            continue
+        text = str(entry.get("text") or "")
+        if is_meaningful_utterance(text):
+            total += len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", text, flags=re.UNICODE))
+    return total
+
+
+def meaningful_participant_turn_count(transcript: list | None) -> int:
+    """Count meaningful participant entries, excluding assistant and STT noise."""
+    from app.audio_transcribe import is_meaningful_utterance
+
+    return sum(
+        1
+        for entry in (transcript or [])
+        if isinstance(entry, dict)
+        and entry.get("role") == "user"
+        and is_meaningful_utterance(str(entry.get("text") or ""))
+    )
+
+
+def has_meaningful_participant_evidence(transcript: list | None) -> bool:
+    """Return whether a transcript contains a real participant contribution.
+
+    Assistant openings, empty strings, and punctuation-only STT noise are never
+    evidence for a completed practice attempt.
+    """
+    from app.audio_transcribe import is_meaningful_utterance
+
+    return any(
+        isinstance(entry, dict)
+        and entry.get("role") == "user"
+        and is_meaningful_utterance(str(entry.get("text") or ""))
+        for entry in (transcript or [])
+    )
+
+
+def has_sufficient_participant_substance(
+    transcript: list | None, speaking_duration_seconds: float = 0.0
+) -> bool:
+    """Whether words or measured speaking duration support fair assessment.
+
+    The duration alternative matches ``StrictScorer`` while the default keeps
+    existing non-fundamentals callers on their prior word-only behavior.
+    """
+    if not has_meaningful_participant_evidence(transcript):
+        return False
+    return (
+        participant_word_count(transcript) >= MIN_PARTICIPANT_WORDS
+        or float(speaking_duration_seconds or 0.0) >= MIN_PARTICIPANT_SPEAKING_SECONDS
+    )
+
+
+def require_report_eligibility(
+    transcript: list | None,
+    speaking_duration_seconds: float = 0.0,
+    minimum_turns: int = 1,
+    required_phases: tuple | list = (),
+) -> None:
+    """Require participant-only evidence before scoring or completing a report."""
+    meaningful_turns = meaningful_participant_turn_count(transcript)
+    if meaningful_turns == 0:
+        raise SessionEvidenceError(
+            "A report needs meaningful participant speech. Record a substantive response and try again. "
+            "No report was saved."
+        )
+
+    required_turns = max(1, int(minimum_turns or 1))
+    if meaningful_turns < required_turns:
+        raise SessionEvidenceError(
+            f"Complete at least {required_turns} meaningful participant turns before requesting a report "
+            f"({meaningful_turns} recorded). No report was saved."
+        )
+
+    required = tuple(str(phase) for phase in (required_phases or ()))
+    if required:
+        from app.audio_transcribe import is_meaningful_utterance
+
+        observed = {
+            str(entry.get("phase"))
+            for entry in (transcript or [])
+            if isinstance(entry, dict)
+            and entry.get("role") == "user"
+            and is_meaningful_utterance(str(entry.get("text") or ""))
+        }
+        missing = [phase for phase in required if phase not in observed]
+        if missing:
+            raise SessionEvidenceError(
+                "Complete a meaningful response in every required phase before requesting a report. "
+                f"Missing: {', '.join(missing)}. No report was saved."
+            )
+
+    if not has_sufficient_participant_substance(transcript, speaking_duration_seconds):
+        raise SessionEvidenceError(
+            f"Please speak for a little longer — at least {MIN_PARTICIPANT_WORDS} participant words "
+            f"or {int(MIN_PARTICIPANT_SPEAKING_SECONDS)} measured seconds are needed to fairly "
+            "assess your communication. No report was saved."
+        )
 
 
 # ──────────────────────────────────────────────
@@ -112,11 +233,52 @@ class SessionRepository:
         )
 
     @staticmethod
-    def complete(db: DBSession, session_id: int, transcript: list) -> Optional[Session]:
+    def get_recent_completed(db: DBSession, limit: int = 20) -> list[Session]:
+        """Return the most recent completed sessions only."""
+        return (
+            db.query(Session)
+            .filter(Session.status == "completed", Session.progress_eligible.is_(True))
+            .order_by(Session.created_at.desc(), Session.id.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def get_completed_counts(db: DBSession) -> dict[str, int]:
+        """Return lifetime completed-session counts grouped by practice mode."""
+        from sqlalchemy import func
+
+        rows = (
+            db.query(Session.session_type, func.count(Session.id))
+            .filter(Session.status == "completed", Session.progress_eligible.is_(True))
+            .group_by(Session.session_type)
+            .all()
+        )
+        return {session_type: count for session_type, count in rows}
+
+    @staticmethod
+    def complete(
+        db: DBSession,
+        session_id: int,
+        transcript: list,
+        speaking_duration_seconds: float = 0.0,
+        minimum_turns: int = 1,
+        required_phases: tuple | list = (),
+    ) -> Optional[Session]:
+        """Mark an active attempt complete only after meaningful user evidence exists."""
         session = db.query(Session).filter(Session.id == session_id).first()
         if not session:
             return None
+        if session.status != "active":
+            raise SessionEvidenceError("Only an active practice attempt can be completed. No report was saved.")
+        require_report_eligibility(
+            transcript,
+            speaking_duration_seconds=speaking_duration_seconds,
+            minimum_turns=minimum_turns,
+            required_phases=required_phases,
+        )
         session.status = "completed"
+        session.progress_eligible = True
         session.end_time = datetime.utcnow()
         session.transcript = transcript
         if session.start_time:
@@ -124,6 +286,23 @@ class SessionRepository:
             session.duration_seconds = int(delta.total_seconds())
         db.commit()
         db.refresh(session)
+        return session
+
+    @staticmethod
+    def abandon(db: DBSession, session_id: int, transcript: Optional[list] = None) -> Optional[Session]:
+        """Close an unfinished attempt without making it reportable or countable."""
+        session = db.query(Session).filter(Session.id == session_id).first()
+        if not session:
+            return None
+        if session.status == "active":
+            session.status = "abandoned"
+            session.end_time = datetime.utcnow()
+            if transcript is not None:
+                session.transcript = transcript
+            if session.start_time:
+                session.duration_seconds = int((session.end_time - session.start_time).total_seconds())
+            db.commit()
+            db.refresh(session)
         return session
 
     @staticmethod
@@ -169,8 +348,17 @@ class SummaryRepository:
             .limit(limit)
             .all()
         )
-
-
+    @staticmethod
+    def get_recent_completed(db: DBSession, limit: int = 5) -> list[SessionSummary]:
+        """Return summaries belonging to completed sessions only."""
+        return (
+            db.query(SessionSummary)
+            .join(Session, SessionSummary.session_id == Session.id)
+            .filter(Session.status == "completed", Session.progress_eligible.is_(True))
+            .order_by(SessionSummary.created_at.desc())
+            .limit(limit)
+            .all()
+        )
 # ──────────────────────────────────────────────
 # Skill Scores
 # ──────────────────────────────────────────────
@@ -347,21 +535,57 @@ class VocabularyRepository:
     """CRUD for vocabulary tracking."""
 
     @staticmethod
-    def add(db: DBSession, word: str, context: str = "", definition: str = "") -> Vocabulary:
-        existing = db.query(Vocabulary).filter(Vocabulary.word == word).first()
+    def add(
+        db: DBSession,
+        word: str,
+        context: str = "",
+        definition: str = "",
+        example_usage: str = "",
+    ) -> Vocabulary:
+        from sqlalchemy import func
+
+        normalized = (word or "").strip()
+        existing = db.query(Vocabulary).filter(func.lower(Vocabulary.word) == normalized.lower()).first()
         if existing:
             existing.last_seen = datetime.utcnow()
             if context:
                 existing.context = context
+            if definition:
+                existing.definition = definition
+            if example_usage:
+                existing.example_usage = example_usage
             db.commit()
             db.refresh(existing)
             return existing
 
-        vocab = Vocabulary(word=word, context=context, definition=definition)
+        vocab = Vocabulary(
+            word=normalized,
+            context=context,
+            definition=definition,
+            example_usage=example_usage,
+        )
         db.add(vocab)
-        db.commit()
-        db.refresh(vocab)
-        return vocab
+        try:
+            db.commit()
+            db.refresh(vocab)
+            return vocab
+        except IntegrityError:
+            db.rollback()
+            existing = db.query(Vocabulary).filter(
+                func.lower(Vocabulary.word) == normalized.lower()
+            ).first()
+            if existing is None:
+                raise
+            existing.last_seen = datetime.utcnow()
+            if context:
+                existing.context = context
+            if definition:
+                existing.definition = definition
+            if example_usage:
+                existing.example_usage = example_usage
+            db.commit()
+            db.refresh(existing)
+            return existing
 
     @staticmethod
     def get_learning(db: DBSession, limit: int = 20) -> list[Vocabulary]:
@@ -481,6 +705,82 @@ class DocumentArtifactRepository:
 
 
 # ──────────────────────────────────────────────
+# Durable adaptive interview state
+# ──────────────────────────────────────────────
+
+
+class AdaptiveInterviewStateRepository:
+    """One versioned orchestration snapshot per canonical interview session."""
+
+    @staticmethod
+    def create_with_session(
+        db: DBSession,
+        *,
+        topic: str,
+        difficulty_level: int,
+        resume_artifact_id: Optional[int] = None,
+        **state_fields,
+    ) -> tuple[Session, AdaptiveInterviewState]:
+        """Atomically create the canonical session, optional link, and state."""
+        session = Session(
+            session_type="interview",
+            topic=topic,
+            difficulty_level=difficulty_level,
+            transcript=list(state_fields.get("transcript") or []),
+        )
+        try:
+            db.add(session)
+            db.flush()
+            if resume_artifact_id:
+                artifact = db.query(DocumentArtifact).filter(
+                    DocumentArtifact.id == resume_artifact_id,
+                    DocumentArtifact.doc_type == "resume",
+                ).first()
+                if not artifact:
+                    raise ValueError("resume_artifact_id must reference an uploaded resume.")
+                # The adaptive state stores the reusable artifact reference in
+                # config. Do not steal the artifact's legacy owning session.
+            state = AdaptiveInterviewState(session_id=session.id, **state_fields)
+            db.add(state)
+            db.commit()
+            db.refresh(session)
+            db.refresh(state)
+            return session, state
+        except Exception:
+            db.rollback()
+            raise
+
+    @staticmethod
+    def create(db: DBSession, session_id: int, **fields) -> AdaptiveInterviewState:
+        state = AdaptiveInterviewState(session_id=session_id, **fields)
+        db.add(state)
+        db.commit()
+        db.refresh(state)
+        return state
+
+    @staticmethod
+    def get(db: DBSession, session_id: int) -> Optional[AdaptiveInterviewState]:
+        return (
+            db.query(AdaptiveInterviewState)
+            .filter(AdaptiveInterviewState.session_id == session_id)
+            .first()
+        )
+
+    @staticmethod
+    def update(db: DBSession, session_id: int, **fields) -> Optional[AdaptiveInterviewState]:
+        state = AdaptiveInterviewStateRepository.get(db, session_id)
+        if not state:
+            return None
+        for key, value in fields.items():
+            if hasattr(state, key):
+                setattr(state, key, value)
+        state.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(state)
+        return state
+
+
+# ──────────────────────────────────────────────
 # Strict Reports
 # ──────────────────────────────────────────────
 
@@ -525,10 +825,36 @@ class StrictReportRepository:
         )
 
     @staticmethod
-    def get_recent(db: DBSession, limit: int = 5) -> list[StrictReport]:
+    def get_recent_completed(db: DBSession, limit: int = 20) -> list[StrictReport]:
+        """Return only reports whose owning practice session completed."""
         return (
             db.query(StrictReport)
-            .order_by(StrictReport.created_at.desc())
+            .join(Session, StrictReport.session_id == Session.id)
+            .filter(
+                Session.status == "completed",
+                Session.progress_eligible.is_(True),
+                StrictReport.mode == Session.session_type,
+            )
+            .order_by(StrictReport.created_at.desc(), StrictReport.id.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def get_recent_completed_by_mode(
+        db: DBSession, mode: str, limit: int = 30
+    ) -> list[StrictReport]:
+        """Return completed strict reports for one matching practice mode only."""
+        return (
+            db.query(StrictReport)
+            .join(Session, StrictReport.session_id == Session.id)
+            .filter(
+                Session.status == "completed",
+                Session.progress_eligible.is_(True),
+                Session.session_type == mode,
+                StrictReport.mode == mode,
+            )
+            .order_by(StrictReport.created_at.desc(), StrictReport.id.desc())
             .limit(limit)
             .all()
         )

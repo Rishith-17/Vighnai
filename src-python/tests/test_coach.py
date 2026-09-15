@@ -15,6 +15,7 @@ from app.repositories import (
     MistakeRepository,
 )
 from app.engines.coach import CoachBrain, CoachRecommendation
+from tests._evidence import LONG_SPEECH as _LONG_SPEECH
 
 
 @pytest.fixture
@@ -66,15 +67,17 @@ class TestRecommend:
         assert "grammar" in rec.topic.lower() or "grammar" in rec.reason.lower()
 
     def test_varies_mode_from_recent(self, coach, db):
-        # Do 3 conversation sessions
+        # Only completed practice should affect recommendation variety.
         for _ in range(3):
-            SessionRepository.create(db, session_type="conversation")
+            session = SessionRepository.create(db, session_type="conversation")
+            SessionRepository.complete(db, session.id, [{"role": "user", "text": _LONG_SPEECH}])
         rec = coach.recommend()
-        # Should NOT recommend conversation since it's been done recently
+        # Should NOT recommend conversation since it has been completed recently.
         assert rec.mode in ("interview", "confidence")
 
     def test_uses_last_session_recommendation(self, coach, db):
         session = SessionRepository.create(db, session_type="conversation")
+        SessionRepository.complete(db, session.id, [{"role": "user", "text": _LONG_SPEECH}])
         SummaryRepository.create(
             db,
             session_id=session.id,
@@ -89,12 +92,14 @@ class TestRecommend:
 class TestDifficulty:
     def test_high_score_increases_difficulty(self, coach, db):
         session = SessionRepository.create(db, session_type="conversation")
+        SessionRepository.complete(db, session.id, [{"role": "user", "text": _LONG_SPEECH}])
         SummaryRepository.create(db, session_id=session.id, overall_score=9.0)
         rec = coach.recommend()
         assert rec.difficulty >= 3
 
     def test_low_score_decreases_difficulty(self, coach, db):
         session = SessionRepository.create(db, session_type="conversation")
+        SessionRepository.complete(db, session.id, [{"role": "user", "text": _LONG_SPEECH}])
         SummaryRepository.create(db, session_id=session.id, overall_score=3.5)
         rec = coach.recommend()
         assert rec.difficulty <= 2

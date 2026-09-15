@@ -1,0 +1,769 @@
+/* Mobile-only format chooser presentation. */
+@media (max-width: 640px) {
+  .format-home-intro {
+    align-items: center;
+    text-align: center;
+  }
+
+  .format-home-intro .format-kicker,
+  .format-home-intro > p:last-child,
+  .format-home-intro h1 {
+    text-align: center;
+  }
+
+  .format-home-intro h1 {
+    max-width: none;
+    font-size: clamp(1.9rem, 8.4vw, 2.15rem);
+    line-height: .95;
+    letter-spacing: -.06em;
+  }
+
+  .format-home-intro h1 span,
+  .format-home-intro h1 em {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .format-home-intro h1 em { margin-top: .08em; }
+
+  .format-library-heading {
+    display: block;
+    margin: 0 0 16px;
+    text-align: center;
+  }
+
+  .format-library-heading .format-kicker {
+    margin-bottom: 7px;
+    font-size: .65rem;
+    text-align: center;
+  }
+
+  .format-library-heading h2 {
+    font-size: 2rem;
+    line-height: .98;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .format-library-note {
+    display: block;
+    margin: 13px 0 0;
+    padding-top: 11px;
+    border-top: 1px solid rgba(24, 53, 47, .12);
+    color: #68766e;
+    font-size: .78rem;
+    font-weight: 650;
+    text-align: center;
+  }
+}
+
+
+/* Mobile-only selected-format identity: centered for every practice mode. */
+@media (max-width: 640px) {
+  .format-detail-copy {
+    text-align: center;
+  }
+
+  .format-detail-copy > .format-kicker,
+  .format-detail-copy h1,
+  .format-detail-description {
+    text-align: center;
+  }
+
+  .format-name-line,
+  .format-detail-meta {
+    justify-content: center;
+  }
+
+  .format-detail-description {
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+
+/* Mobile-only premium format identity: give the icon its own centered line. */
+@media (max-width: 640px) {
+  .format-name-line {
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .format-name-line p {
+    text-align: center;
+  }
+}
+
+
+/* Mobile-only Prastuti presentation rehearsal workspace. */
+@media (max-width: 640px) {
+  .presentation-workspace { gap: 16px; }
+
+  .presentation-workspace .presentation-mode-header {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    align-items: center;
+    gap: 5px;
+    margin: 0 0 8px;
+    padding: 2px 0 17px;
+  }
+
+  .presentation-workspace .presentation-header-spacer { display: block; grid-column: 1; }
+  .presentation-workspace .presentation-mode-header h2 {
+    grid-column: 2;
+    margin: 0;
+    color: #152019;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(1.23rem, 5.4vw, 1.48rem);
+    font-weight: 600;
+    line-height: 1.12;
+    text-align: center;
+  }
+  .presentation-workspace .presentation-mode-header .end-btn {
+    grid-column: 3;
+    min-width: 42px;
+    min-height: 36px;
+    padding: 0 5px;
+    font-size: .69rem;
+  }
+
+  .presentation-workspace .presentation-setup-panel {
+    display: flex;
+    gap: 16px;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .presentation-deck-summary {
+    padding: 16px;
+    border: 1px solid #dce5dc;
+    border-radius: 11px;
+    background: linear-gradient(150deg, #fff, #f0f7f2);
+  }
+  .presentation-workspace .setup-filebar {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .presentation-workspace .setup-filebar .file-ico { width: 41px; height: 41px; border-radius: 9px; }
+  .presentation-workspace .setup-filebar .file-name { font-size: .87rem; }
+  .presentation-workspace .setup-filebar .file-sub { display: block; margin-top: 2px; font-size: .72rem; }
+  .presentation-deck-note { margin: 13px 0 0; color: #5d7064; font-size: .76rem; line-height: 1.48; }
+
+  .presentation-scope-grid { display: grid; gap: 10px; }
+  .presentation-scope-card {
+    display: grid;
+    grid-template-columns: 39px minmax(0, 1fr) 20px;
+    align-items: center;
+    gap: 11px;
+    min-height: 79px;
+    padding: 12px;
+    border: 1px solid #d5e0d6;
+    border-radius: 10px;
+    background: #fff;
+    color: #152019;
+    cursor: pointer;
+    text-align: left;
+  }
+  .presentation-scope-card.active { border-color: #0b6b63; background: #edf8f0; box-shadow: 0 0 0 2px rgba(11, 107, 99, .1); }
+  .presentation-scope-icon { display: grid; width: 39px; height: 39px; place-items: center; border-radius: 8px; background: #edf2ed; color: #285a54; font-size: 1.4rem; }
+  .presentation-scope-card.active .presentation-scope-icon { background: #cce9d8; color: #0b6b63; }
+  .presentation-scope-copy strong, .presentation-scope-copy small { display: block; }
+  .presentation-scope-copy strong { font-size: .84rem; font-weight: 750; }
+  .presentation-scope-copy small { margin-top: 3px; color: #6a796e; font-size: .68rem; line-height: 1.35; }
+  .presentation-scope-check { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid #bfcec1; border-radius: 50%; color: #fff; font-size: .65rem; font-weight: 800; }
+  .presentation-scope-card.active .presentation-scope-check { border-color: #0b6b63; background: #0b6b63; }
+
+  .presentation-slide-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .presentation-overline { margin: 0 0 4px; color: #0b6b63; font-size: .58rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .presentation-slide-heading h3 { margin: 0; color: #152019; font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; font-weight: 500; line-height: 1.15; }
+  .presentation-selection-actions { display: flex; gap: 5px; }
+  .presentation-selection-actions button { min-height: 30px; padding: 0 8px; border: 1px solid #d0dbd1; border-radius: 5px; background: #fff; color: #426158; font-size: .65rem; font-weight: 750; cursor: pointer; }
+  .presentation-selection-actions button:disabled { opacity: .45; }
+  .presentation-empty-selection { margin: -7px 0 0; color: #9a6b1d; font-size: .72rem; line-height: 1.4; }
+  .presentation-workspace .slide-list-hint { margin: -2px 0 0; padding: 10px 11px; font-size: .72rem; line-height: 1.4; }
+  .presentation-workspace .presentation-slide-list { gap: 9px; max-height: none; overflow: visible; }
+  .presentation-workspace .slide-card { padding: 0; overflow: hidden; }
+  .presentation-workspace .presentation-slide-select { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; width: 100%; gap: 10px; padding: 13px 13px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: left; }
+  .presentation-slide-copy { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+  .presentation-slide-select .slide-choice-indicator { display: grid; width: 18px; height: 18px; place-items: center; margin-top: 1px; border: 1px solid #bccabc; border-radius: 5px; color: #fff; font-size: .62rem; font-weight: 800; }
+  .presentation-workspace .slide-card.active .slide-choice-indicator { border-color: #0b6b63; background: #0b6b63; }
+  .presentation-workspace .slide-card.active .presentation-slide-select { background: #eff8f1; }
+  .presentation-workspace .slide-title { font-size: .86rem; }
+  .presentation-workspace .slide-preview { font-size: .71rem; line-height: 1.4; }
+  .presentation-workspace .slide-help-btn { width: auto; margin: 0 13px 13px 45px; padding: 7px 10px; font-size: .69rem; }
+  .presentation-workspace .presentation-start-btn { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 2; width: 100%; min-height: 49px; margin-top: 2px; font-size: .82rem; }
+}
+
+
+/* Mobile-only Prastuti identity — centered and distinct from shared mode intros. */
+@media (max-width: 640px) {
+  .intro-screen--presentation {
+    padding-top: 14px;
+  }
+
+  .intro-screen--presentation .intro-topbar {
+    margin-bottom: 15px;
+  }
+
+  .intro-screen--presentation .intro-hero {
+    align-items: center;
+    gap: 15px;
+    padding: 28px 20px 23px;
+    border: 1px solid rgba(48, 112, 130, .16);
+    border-radius: 14px;
+    background: radial-gradient(circle at 50% 0%, rgba(255,255,255,.74), rgba(222,236,242,.96) 57%, #d7eaf0 100%);
+    box-shadow: 0 14px 28px rgba(35, 94, 112, .11);
+    text-align: center;
+  }
+
+  .intro-screen--presentation .intro-hero-badge {
+    width: 62px;
+    height: 62px;
+    border: 1px solid rgba(42, 105, 123, .13);
+    border-radius: 18px;
+    background: rgba(255,255,255,.82);
+    box-shadow: 0 8px 20px rgba(35, 94, 112, .12);
+    font-size: 1.9rem;
+  }
+
+  .intro-screen--presentation .intro-hero-copy {
+    width: 100%;
+    text-align: center;
+  }
+
+  .intro-screen--presentation .intro-eyebrow {
+    margin-bottom: 8px;
+    color: #397084;
+    font-size: .63rem;
+    letter-spacing: .12em;
+    text-align: center;
+  }
+
+  .intro-screen--presentation .intro-hero-copy h1 {
+    display: grid;
+    gap: 4px;
+    margin: 0 auto;
+    color: #193440;
+    font-size: clamp(1.55rem, 7.1vw, 1.87rem);
+    line-height: 1.02;
+    letter-spacing: -.035em;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .intro-screen--presentation .intro-mode-name {
+    color: #2d7288;
+    font-size: .67em;
+    font-weight: 700;
+    letter-spacing: .045em;
+  }
+
+  .intro-screen--presentation .intro-mode-title {
+    font-weight: 500;
+  }
+
+  .intro-screen--presentation .intro-hero-tagline {
+    max-width: 294px;
+    margin: 12px auto 20px;
+    color: #365361;
+    font-size: .82rem;
+    line-height: 1.55;
+    text-align: center;
+  }
+
+  .intro-screen--presentation .intro-cta {
+    width: min(100%, 292px);
+    margin: 0 auto;
+    justify-content: center;
+    border-radius: 8px;
+    background: #246d82;
+    box-shadow: 0 9px 19px rgba(36, 109, 130, .24);
+  }
+
+  .intro-screen--presentation .intro-cta:hover:not(:disabled) { background: #1b5a6c; }
+
+  .presentation-workspace .presentation-mode-header h2 {
+    display: grid;
+    gap: 3px;
+    line-height: 1.04;
+  }
+
+  .presentation-workspace .presentation-mode-name {
+    color: #397084;
+    font-family: inherit;
+    font-size: .56em;
+    font-weight: 750;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+}
+
+
+/* Shared mobile practice-mode identity — centered for all eight modes. */
+@media (max-width: 640px) {
+  .intro-screen .intro-hero {
+    align-items: center;
+    gap: 15px;
+    padding: 28px 20px 23px;
+    text-align: center;
+  }
+
+  .intro-screen .intro-hero-badge {
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    font-size: 1.9rem;
+  }
+
+  .intro-screen .intro-hero-copy {
+    width: 100%;
+    text-align: center;
+  }
+
+  .intro-screen .intro-eyebrow {
+    margin-bottom: 8px;
+    text-align: center;
+  }
+
+  .intro-screen .intro-hero-copy h1 {
+    display: grid;
+    gap: 4px;
+    max-width: 305px;
+    margin: 0 auto;
+    font-size: clamp(1.55rem, 7.1vw, 1.87rem);
+    line-height: 1.02;
+    letter-spacing: -.035em;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .intro-screen .intro-mode-name {
+    font-family: inherit;
+    font-size: .67em;
+    font-weight: 750;
+    letter-spacing: .045em;
+    opacity: .72;
+  }
+
+  .intro-screen .intro-mode-title {
+    display: block;
+    font-weight: 500;
+  }
+
+  .intro-screen .intro-hero-tagline {
+    max-width: 294px;
+    margin: 12px auto 20px;
+    text-align: center;
+  }
+
+  .intro-screen .intro-cta {
+    width: min(100%, 292px);
+    margin: 0 auto;
+    justify-content: center;
+  }
+
+  /* Keep Prastuti's blue presentation surface distinct while sharing the centered composition. */
+  .intro-screen--presentation .intro-hero { padding: 28px 20px 23px; }
+}
+
+
+/* Mobile-only themed reactive activity visuals. */
+@media (max-width: 640px) {
+  .session-activity {
+    --activity-light: #61d5bd;
+    --activity-dark: #0b6b63;
+    --activity-ring: rgba(11, 107, 99, .18);
+    position: relative;
+    display: grid;
+    width: 82px;
+    height: 82px;
+    place-items: center;
+    opacity: var(--activity-opacity);
+    transform: scale(var(--activity-scale));
+    transition: transform .12s ease, opacity .18s ease;
+  }
+  .session-activity--stage { width: 128px; height: 128px; }
+  .session-activity--button { display: inline-grid; width: 19px; height: 19px; vertical-align: middle; }
+  .session-activity-ring { position: absolute; inset: 0; border: 1px solid var(--activity-ring); border-radius: 50%; }
+  .session-activity-ring--inner { inset: 17%; opacity: .65; }
+  .session-activity--listening .session-activity-ring--outer,
+  .session-activity--recording .session-activity-ring--outer { animation: activity-ring-pulse-mobile 2s ease-out infinite; }
+  .session-activity--recording .session-activity-ring--inner { animation: activity-ring-pulse-mobile 2s ease-out .38s infinite; }
+  .session-activity-frame {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 66%;
+    height: 66%;
+    place-items: center;
+    border-radius: 24px;
+    background: radial-gradient(circle at 32% 28%, var(--activity-light), var(--activity-dark));
+    color: #fff;
+    box-shadow: 0 12px 24px rgba(22,52,42,.22), inset 0 -5px 10px rgba(0,0,0,.14);
+    transition: background .2s ease, filter .2s ease;
+  }
+  .session-activity--stage .session-activity-frame { border-radius: 28px; }
+  .session-activity--button .session-activity-ring { display: none; }
+  .session-activity--button .session-activity-frame { width: 100%; height: 100%; border-radius: 6px; box-shadow: none; }
+  .session-activity-glyph { width: 58%; height: 58%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+  .session-activity-glyph circle { fill: currentColor; stroke: none; }
+  .session-activity--button .session-activity-glyph { width: 76%; height: 76%; stroke-width: 5; }
+  .session-activity--speaking .session-activity-frame { filter: hue-rotate(25deg) brightness(1.08); }
+  .session-activity--processing .session-activity-frame { filter: saturate(.65) sepia(.28); }
+
+  .session-activity--conversation { --activity-light: #67d2b4; --activity-dark: #127867; --activity-ring: rgba(18,120,103,.22); }
+  .session-activity--interview { --activity-light: #5f8fa7; --activity-dark: #234c60; --activity-ring: rgba(35,76,96,.22); }
+  .session-activity--confidence { --activity-light: #efad82; --activity-dark: #b95249; --activity-ring: rgba(185,82,73,.22); }
+  .session-activity--presentation { --activity-light: #70b7d2; --activity-dark: #28738c; --activity-ring: rgba(40,115,140,.22); }
+  .session-activity--resume-interview { --activity-light: #d7ad5a; --activity-dark: #9a6918; --activity-ring: rgba(154,105,24,.22); }
+  .session-activity--fundamentals { --activity-light: #7acb9d; --activity-dark: #197451; --activity-ring: rgba(25,116,81,.22); }
+  .session-activity--project-defense { --activity-light: #778d9d; --activity-dark: #344c58; --activity-ring: rgba(52,76,88,.22); }
+
+  .session-activity--social { --activity-light: #ec8292; --activity-dark: #bd435d; --activity-ring: rgba(189,67,93,.26); }
+  .session-activity--social .session-activity-frame { width: 80%; height: 80%; border-radius: 0; background: transparent; box-shadow: none; color: var(--activity-dark); }
+  .session-activity--social .session-activity-glyph { width: 100%; height: 100%; fill: #e65d78; stroke: #b83e59; stroke-width: 2.8; filter: drop-shadow(0 9px 11px rgba(189,67,93,.22)); }
+  .session-activity--social.session-activity--listening .session-activity-heart,
+  .session-activity--social.session-activity--recording .session-activity-heart { animation: activity-heartbeat-mobile 1.25s ease-in-out infinite; transform-origin: center; }
+  .session-activity--social.session-activity--recording .session-activity-heart { animation-duration: .72s; }
+
+  @keyframes activity-ring-pulse-mobile { 0% { transform: scale(.82); opacity: .85; } 72% { transform: scale(1.16); opacity: 0; } 100% { opacity: 0; } }
+  @keyframes activity-heartbeat-mobile { 0%, 100% { transform: scale(1); } 18% { transform: scale(1.08); } 34% { transform: scale(.98); } 52% { transform: scale(1.13); } }
+}
+
+
+/* Mobile-only evidence-aware progress and assessment presentation. */
+@media (max-width: 640px) {
+  .progress-intelligence-view .progress-header { align-items: center; gap: 11px; }
+  .progress-intelligence-view .progress-header h2 { margin: 0; font-size: 1.23rem; }
+  .progress-eyebrow { margin: 0 0 4px; color: #587267; font-size: .58rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .progress-trust-card { display: grid; grid-template-columns: minmax(0, 1fr) 37px; align-items: start; gap: 12px; padding: 19px 17px; border-radius: 11px; background: linear-gradient(145deg, #172b22, #285b4d); color: #fff; box-shadow: 0 12px 26px rgba(22,52,42,.16); }
+  .progress-trust-card .progress-eyebrow { color: #9bceb5; }.progress-trust-card h3 { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; font-weight: 500; line-height: 1.2; }.progress-trust-card p:last-child { margin: 8px 0 0; color: #d4e5db; font-size: .76rem; line-height: 1.52; }
+  .progress-trust-mark { display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid rgba(210,245,223,.28); border-radius: 50%; background: rgba(211,246,224,.12); color: #b8f1cd; font-size: 1.05rem; font-weight: 800; }
+  .progress-section { margin-top: 23px; }.progress-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 11px; }.progress-section-heading h3 { margin: 0; color: #152019; font-size: .96rem; font-weight: 700; }.progress-section-heading .progress-eyebrow { margin-bottom: 4px; }.progress-section-note { max-width: 115px; color: #718075; font-size: .63rem; font-weight: 650; line-height: 1.3; text-align: right; }
+  .progress-stats-row { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 3px; }.progress-stats-row .stat-card { min-width: 100px; }.progress-stats-row .stat-card-total { background: #e8f3eb; border-color: #bed6c4; }
+  .mode-assessment-grid { display: grid; grid-template-columns: 1fr; gap: 9px; }.mode-assessment-card { padding: 14px; border: 1px solid #dce5dc; border-radius: 9px; background: #fff; }.mode-assessment-topline, .mode-assessment-card footer { display: flex; justify-content: space-between; gap: 8px; color: #68776c; font-size: .64rem; font-weight: 750; }.mode-assessment-topline > span:first-child { color: #1d5548; }.mode-assessment-scoreline { display: flex; align-items: baseline; gap: 4px; margin: 12px 0 5px; }.mode-assessment-scoreline strong { font-size: 1.78rem; line-height: 1; }.mode-assessment-scoreline strong.score-high { color: #0b6b63; }.mode-assessment-scoreline strong.score-mid { color: #28738c; }.mode-assessment-scoreline strong.score-low { color: #a9761b; }.mode-assessment-scoreline strong.score-poor { color: #b95249; }.mode-assessment-scoreline span { color: #829084; font-size: .68rem; font-weight: 700; }.mode-assessment-card > p { margin: 0; color: #68776c; font-size: .7rem; line-height: 1.42; }.mode-assessment-card footer { margin-top: 12px; padding-top: 9px; border-top: 1px solid #edf1ed; }.progress-report-history .report-history-item { min-height: 68px; }.report-evidence-note { margin: -2px 0 12px; color: #6d7d72; font-size: .72rem; line-height: 1.45; }.report-assessment-note { margin: 8px 0 0; color: #b8c8be; font-size: .64rem; line-height: 1.4; }.progress-empty-state { display: flex; flex-direction: column; gap: 6px; margin-top: 20px; padding: 19px 16px; border: 1px dashed #bdcabf; border-radius: 9px; background: #fbfcfa; color: #647268; }.progress-empty-state strong { color: #263a2f; font-size: .84rem; line-height: 1.4; }.progress-empty-state span { font-size: .72rem; line-height: 1.45; }
+}
+
+
+/* Mobile-only selected mode drill-down. */
+@media (max-width: 640px) {
+  .mode-assessment-card--interactive { width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .mode-assessment-card--interactive:focus-visible { outline: 3px solid rgba(32, 119, 91, .35); outline-offset: 3px; }
+  .mode-assessment-card--interactive.is-selected { border-color: #28785c; background: linear-gradient(145deg, #f7fcf8, #edf7ef); box-shadow: 0 8px 18px rgba(20, 83, 59, .1); }
+  .mode-assessment-description { display: block; color: #68776c; font-size: .7rem; line-height: 1.42; }
+  .mode-assessment-footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 9px; border-top: 1px solid #edf1ed; color: #68776c; font-size: .64rem; font-weight: 750; }
+  .mode-assessment-open { display: block; margin-top: 10px; color: #1a7155; font-size: .64rem; font-weight: 800; }
+  .mode-progress-detail { padding: 18px 14px; border: 1px solid #c9dfcf; border-radius: 10px; background: linear-gradient(145deg, #f7fbf8, #fff); box-shadow: 0 10px 24px rgba(25, 68, 45, .07); }
+  .mode-detail-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .mode-detail-heading h3 { margin: 0; color: #152b20; font-family: Georgia, "Times New Roman", serif; font-size: 1.14rem; font-weight: 500; }
+  .mode-detail-evidence-count { padding: 6px 9px; border-radius: 999px; background: #e3f2e7; color: #256548; font-size: .64rem; font-weight: 800; }
+  .mode-detail-context { margin: 13px 0 15px; color: #617166; font-size: .73rem; line-height: 1.52; }
+  .mode-detail-status { margin: 13px 0 0; padding: 12px; border: 1px dashed #c7d6ca; border-radius: 8px; color: #5f7164; font-size: .73rem; line-height: 1.45; }
+  .mode-detail-status--error { border-color: #e5bbb2; background: #fff7f5; color: #9a473c; }
+  .mode-detail-overview { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .mode-detail-latest-score { grid-column: span 2; }
+  .mode-detail-latest-score, .mode-detail-insight { display: flex; min-width: 0; min-height: 81px; flex-direction: column; justify-content: center; padding: 12px; border: 1px solid #dce9df; border-radius: 8px; background: #fff; }
+  .mode-detail-latest-score > span, .mode-detail-insight > span { color: #6b7c70; font-size: .57rem; font-weight: 800; letter-spacing: .055em; text-transform: uppercase; }
+  .mode-detail-latest-score strong { margin-top: 3px; font-size: 1.75rem; line-height: 1; }
+  .mode-detail-latest-score strong.score-high, .category-progress-summary b.score-high { color: #0b6b63; }
+  .mode-detail-latest-score strong.score-mid, .category-progress-summary b.score-mid { color: #28738c; }
+  .mode-detail-latest-score strong.score-low, .category-progress-summary b.score-low { color: #a9761b; }
+  .mode-detail-latest-score strong.score-poor, .category-progress-summary b.score-poor { color: #b95249; }
+  .mode-detail-latest-score small { margin-top: 3px; color: #758378; font-size: .63rem; }
+  .mode-detail-insight strong { margin-top: 6px; color: #214334; font-size: .7rem; line-height: 1.35; }
+  .mode-detail-insight--focus { background: #fffbf4; border-color: #ebd9b5; }
+  .mode-detail-insight--focus strong { color: #765b24; }
+  .category-progress-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .category-progress-row { padding: 11px; border: 1px solid #dfebe1; border-radius: 8px; background: #fff; }
+  .category-progress-summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .category-progress-summary strong { display: block; color: #1f3e2d; font-size: .74rem; text-transform: capitalize; }
+  .category-progress-summary span { display: block; margin-top: 3px; color: #758379; font-size: .61rem; }
+  .category-progress-summary b { flex-shrink: 0; font-size: 1.12rem; line-height: 1; }
+  .category-progress-summary b small { margin-left: 2px; color: #8a978d; font-size: .56rem; }
+  .category-history-bars { display: flex; height: 34px; align-items: flex-end; gap: 3px; margin-top: 10px; padding: 3px 0 0; border-bottom: 1px solid #e4ece5; }
+  .category-history-bars span { min-width: 4px; flex: 1; border-radius: 2px 2px 0 0; background: #bed9c5; }
+  .category-history-bars span.is-latest { background: linear-gradient(#2e9b72, #1e7557); }
+  .mode-detail-evidence-grid { display: grid; grid-template-columns: 1fr; gap: 9px; margin-top: 14px; }
+  .mode-detail-evidence-grid article { padding: 13px; border: 1px solid #dce9df; border-radius: 8px; background: #fff; }
+  .mode-detail-evidence-grid h4 { margin: 0 0 7px; color: #203d2d; font-size: .79rem; }
+  .mode-detail-evidence-grid ul, .mode-detail-evidence-grid ol { margin: 0; padding-left: 17px; color: #617166; font-size: .7rem; line-height: 1.5; }
+  .mode-detail-evidence-grid p:last-child { margin: 0; color: #6c7b70; font-size: .7rem; line-height: 1.45; }
+}
+
+
+/* Mobile Progress hierarchy: center the section identity, keep evidence cards readable. */
+@media (max-width: 640px) {
+  .progress-intelligence-view .progress-header {
+    position: relative;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 58px;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-header .back-btn {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .progress-intelligence-view .progress-header > div {
+    width: 100%;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-header .progress-eyebrow {
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-heading {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-heading > div,
+  .progress-intelligence-view .progress-section-heading .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading h3,
+  .progress-intelligence-view .progress-section-heading .progress-section-note {
+    width: 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-note {
+    line-height: 1.4;
+  }
+}
+
+
+/* Mobile selected assessment: center the detail identity and evidence summary. */
+@media (max-width: 640px) {
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading > div,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading .progress-eyebrow,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading h3 {
+    width: 100%;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-evidence-count {
+    align-self: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-context,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-status {
+    text-align: center;
+  }
+}
+
+
+/* Phone previews can report a tablet-sized CSS viewport; preserve the centered
+   Progress hierarchy through that narrow/tablet range without touching desktop. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .progress-intelligence-view .progress-header {
+    position: relative;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 58px;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-header .back-btn {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .progress-intelligence-view .progress-header > div,
+  .progress-intelligence-view .progress-header .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading,
+  .progress-intelligence-view .progress-section-heading > div,
+  .progress-intelligence-view .progress-section-heading .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading h3,
+  .progress-intelligence-view .progress-section-heading .progress-section-note {
+    width: 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-heading {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .progress-intelligence-view .progress-section-note { line-height: 1.4; }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading > div,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading .progress-eyebrow,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading h3 {
+    width: 100%;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-evidence-count { align-self: center; text-align: center; }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-context,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-status { text-align: center; }
+}
+
+
+/* Some Android browsers request a desktop-width page. Target touch hardware so
+   Progress still reads as a centered mobile hierarchy in that preview. */
+@media (hover: none) and (pointer: coarse) {
+  .progress-intelligence-view .progress-header {
+    position: relative;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 58px;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-header .back-btn {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .progress-intelligence-view .progress-header > div,
+  .progress-intelligence-view .progress-header .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading,
+  .progress-intelligence-view .progress-section-heading > div,
+  .progress-intelligence-view .progress-section-heading .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading h3,
+  .progress-intelligence-view .progress-section-heading .progress-section-note {
+    width: 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-heading {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .progress-intelligence-view .progress-section-note { line-height: 1.4; }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading > div,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading .progress-eyebrow,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading h3 {
+    width: 100%;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-evidence-count {
+    align-self: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-context,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-status { text-align: center; }
+}
+
+
+/* Portrait device fallback for browsers using desktop-site viewport widths. */
+@media (orientation: portrait) {
+  .progress-intelligence-view .progress-header {
+    position: relative;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 58px;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-header .back-btn {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .progress-intelligence-view .progress-header > div,
+  .progress-intelligence-view .progress-header .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading,
+  .progress-intelligence-view .progress-section-heading > div,
+  .progress-intelligence-view .progress-section-heading .progress-eyebrow,
+  .progress-intelligence-view .progress-section-heading h3,
+  .progress-intelligence-view .progress-section-heading .progress-section-note {
+    width: 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .progress-intelligence-view .progress-section-heading {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .progress-intelligence-view .progress-section-note { line-height: 1.4; }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading > div,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading .progress-eyebrow,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-heading h3 {
+    width: 100%;
+    text-align: center;
+  }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-evidence-count { align-self: center; text-align: center; }
+  .progress-intelligence-view .mode-progress-detail .mode-detail-context,
+  .progress-intelligence-view .mode-progress-detail .mode-detail-status { text-align: center; }
+}
+
+
+/* Explicit phone-preview class: handles mobile browsers set to desktop-site width. */
+.progress-intelligence-view--phone .progress-header {
+  position: relative;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 58px;
+  text-align: center;
+}
+.progress-intelligence-view--phone .progress-header .back-btn {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.progress-intelligence-view--phone .progress-header > div,
+.progress-intelligence-view--phone .progress-header .progress-eyebrow,
+.progress-intelligence-view--phone .progress-section-heading,
+.progress-intelligence-view--phone .progress-section-heading > div,
+.progress-intelligence-view--phone .progress-section-heading .progress-eyebrow,
+.progress-intelligence-view--phone .progress-section-heading h3,
+.progress-intelligence-view--phone .progress-section-heading .progress-section-note {
+  width: 100%;
+  max-width: none;
+  text-align: center;
+}
+.progress-intelligence-view--phone .progress-section-heading {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.progress-intelligence-view--phone .progress-section-note { line-height: 1.4; }
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-heading {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-heading > div,
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-heading .progress-eyebrow,
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-heading h3 {
+  width: 100%;
+  text-align: center;
+}
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-evidence-count {
+  align-self: center;
+  text-align: center;
+}
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-context,
+.progress-intelligence-view--phone .mode-progress-detail .mode-detail-status { text-align: center; }

@@ -108,6 +108,50 @@ class SarvamClient:
             request_id=result.get("request_id"),
         )
 
+    async def chat_complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        max_tokens: int = 1800,
+        temperature: float = 0.3,
+        response_format: dict[str, object] | None = None,
+        disable_reasoning: bool = False,
+    ) -> str:
+        """Call Sarvam Chat server-side and return only assistant text.
+
+        The UI never receives the Sarvam key. The response parser accepts the
+        OpenAI-compatible ``choices`` shape and rejects malformed provider
+        payloads instead of persisting them.
+        """
+        url = f"{self.base_url}/v1/chat/completions"
+        payload = {
+            "model": model or settings.honsla_sarvam_chat_model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+        if disable_reasoning:
+            # Sarvam's default reasoning mode can use all output tokens before
+            # emitting message.content. Honsla needs a compact, parseable result.
+            payload["reasoning_effort"] = None
+        async with httpx.AsyncClient(timeout=settings.honsla_sarvam_chat_timeout_seconds) as client:
+            response = await client.post(
+                url,
+                headers={**self._headers(), "Content-Type": "application/json"},
+                json=payload,
+            )
+            response.raise_for_status()
+            result = response.json()
+        choices = result.get("choices") if isinstance(result, dict) else None
+        message = choices[0].get("message") if isinstance(choices, list) and choices else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Sarvam Chat returned no usable completion")
+        return content.strip()
+
     async def synthesize(
         self,
         text: str,

@@ -51,13 +51,16 @@ def test_fundamentals_flow(db):
     assert "prompt" in start
     assert start["session_id"] is not None
 
-    # Two free-speech segments (no real audio → transcript-only analysis)
+    # Free-speech segments with enough substance to clear the evidence threshold
+    # (no real audio → transcript-only analysis).
+    from tests._evidence import LONG_SPEECH
     engine.add_speech("Um, so I go there yesterday and it was, like, really good.")
-    r = engine.add_speech("I am working on a new project about machine learning.")
+    r = engine.add_speech(LONG_SPEECH)
     assert r["word_count"] > 0
 
     report = engine.finish()
-    assert report["overall_score"] == 52
+    assert report["overall_score"] == 51.6
+    assert report["category_scores"]["pronunciation"] is None
     assert "grammar" in report["category_scores"]
     assert "pronunciation" in report["category_scores"]
     assert "pace" in report["category_scores"]
@@ -79,7 +82,10 @@ def test_fundamentals_flow(db):
 def test_metrics_capture_fillers(db):
     engine = FundamentalsEngine(db, llm=FakeLLM())
     engine.start_session()
-    engine.add_speech("um uh like basically you know I mean this is the thing")
+    from tests._evidence import LONG_SPEECH
+    engine.add_speech(
+        "um uh like basically you know I mean this is the thing " + LONG_SPEECH
+    )
     report = engine.finish()
     # Fillers should have been counted in the aggregate metrics
     assert report["metrics"]["filler_count"] >= 4

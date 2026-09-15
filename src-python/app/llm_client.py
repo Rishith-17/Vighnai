@@ -75,7 +75,7 @@ class LLMClient:
         temperature: float = 0.7,
     ):
         self.model_id = model_id or settings.bedrock_model_id
-        self.region = region or settings.aws_region
+        self.region = region or settings.bedrock_region or settings.aws_region
         self.max_tokens = max_tokens
         self.temperature = temperature
 

@@ -87,7 +87,14 @@ def _ffmpeg() -> str | None:
     return shutil.which("ffmpeg")
 
 
-def analyze_audio(audio_bytes: bytes, transcript: str, src_ext: str = "webm") -> SpeechMetrics:
+def analyze_audio(
+    audio_bytes: bytes,
+    transcript: str,
+    src_ext: str = "webm",
+    *,
+    max_seconds: float | None = None,
+    timeout_seconds: float | None = None,
+) -> SpeechMetrics:
     """
     Analyze a recording + its transcript into delivery metrics.
 
@@ -96,7 +103,12 @@ def analyze_audio(audio_bytes: bytes, transcript: str, src_ext: str = "webm") ->
     """
     metrics = SpeechMetrics()
 
-    duration, pauses = _probe_duration_and_pauses(audio_bytes, src_ext)
+    duration, pauses = _probe_duration_and_pauses(
+        audio_bytes,
+        src_ext,
+        max_seconds=max_seconds,
+        timeout_seconds=timeout_seconds,
+    )
     metrics.duration_seconds = round(duration, 1)
     metrics.long_pause_count = sum(1 for p in pauses if p >= 1.2)
     metrics.total_pause_seconds = round(sum(pauses), 1)
@@ -120,6 +132,38 @@ def analyze_audio(audio_bytes: bytes, transcript: str, src_ext: str = "webm") ->
             metrics.filler_count / (duration / 60.0), 1
         )
     return metrics
+
+
+def aggregate_speech_metrics(items: list[dict | SpeechMetrics]) -> SpeechMetrics:
+    """Purely aggregate segments and recompute every derived value."""
+    aggregate = SpeechMetrics()
+    for item in items:
+        values = item.to_dict() if isinstance(item, SpeechMetrics) else dict(item or {})
+        aggregate.duration_seconds += float(values.get("duration_seconds") or 0.0)
+        aggregate.word_count += int(values.get("word_count") or 0)
+        aggregate.filler_count += int(values.get("filler_count") or 0)
+        aggregate.hedging_count += int(values.get("hedging_count") or 0)
+        aggregate.stumble_count += int(values.get("stumble_count") or 0)
+        aggregate.long_pause_count += int(values.get("long_pause_count") or 0)
+        aggregate.total_pause_seconds += float(values.get("total_pause_seconds") or 0.0)
+        aggregate.filler_words_found = sorted(set(aggregate.filler_words_found) | set(values.get("filler_words_found") or []))
+        aggregate.likely_mispronounced = list(dict.fromkeys(
+            aggregate.likely_mispronounced + list(values.get("likely_mispronounced") or [])
+        ))[:12]
+
+    aggregate.duration_seconds = round(aggregate.duration_seconds, 1)
+    aggregate.total_pause_seconds = round(aggregate.total_pause_seconds, 1)
+    duration = aggregate.duration_seconds
+    if duration >= 1.0 and aggregate.word_count > 0:
+        aggregate.words_per_minute = round(aggregate.word_count / (duration / 60.0), 1)
+        aggregate.filler_rate_per_min = round(aggregate.filler_count / (duration / 60.0), 1)
+        aggregate.speaking_ratio = round(
+            max(0.0, duration - aggregate.total_pause_seconds) / duration, 2
+        )
+    elif aggregate.word_count > 0:
+        aggregate.words_per_minute = 140.0
+    aggregate.pace_verdict = _pace_verdict(aggregate.words_per_minute)
+    return aggregate
 
 
 def _pace_verdict(wpm: float) -> str:
@@ -184,7 +228,13 @@ def _looks_like_word(w: str) -> bool:
     return True
 
 
-def _probe_duration_and_pauses(audio_bytes: bytes, src_ext: str) -> tuple[float, list[float]]:
+def _probe_duration_and_pauses(
+    audio_bytes: bytes,
+    src_ext: str,
+    *,
+    max_seconds: float | None = None,
+    timeout_seconds: float | None = None,
+) -> tuple[float, list[float]]:
     """
     Return (duration_seconds, [pause_durations]) using ffmpeg silencedetect.
     Falls back to (0.0, []) if ffmpeg is unavailable or fails.
@@ -199,9 +249,14 @@ def _probe_duration_and_pauses(audio_bytes: bytes, src_ext: str) -> tuple[float,
         with open(src, "wb") as f:
             f.write(audio_bytes)
 
+        command = [ff, "-nostdin", "-i", src]
+        if max_seconds is not None:
+            command.extend(["-t", str(float(max_seconds) + 0.25)])
+        command.extend(["-af", "silencedetect=noise=-32dB:d=0.6", "-f", "null", "-"])
         proc = subprocess.run(
-            [ff, "-i", src, "-af", "silencedetect=noise=-32dB:d=0.6", "-f", "null", "-"],
+            command,
             capture_output=True,
+            timeout=timeout_seconds,
         )
         stderr = proc.stderr.decode("utf-8", errors="ignore")
 
@@ -219,8 +274,10 @@ def _probe_duration_and_pauses(audio_bytes: bytes, src_ext: str) -> tuple[float,
         # Pause durations from silencedetect output
         pauses = [float(x) for x in re.findall(r"silence_duration:\s*([\d.]+)", stderr)]
 
+        if max_seconds is not None and duration > max_seconds:
+            return 0.0, []
         return duration, pauses
-    except Exception:
+    except (Exception, subprocess.TimeoutExpired):
         return 0.0, []
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

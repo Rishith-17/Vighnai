@@ -99,9 +99,10 @@ class TestSessionRepository:
 
     def test_complete_session(self, db):
         session = SessionRepository.create(db, session_type="interview")
+        from tests._evidence import LONG_SPEECH
         transcript = [
             {"role": "ai", "text": "Tell me about yourself."},
-            {"role": "user", "text": "I am a software engineer."},
+            {"role": "user", "text": LONG_SPEECH},
         ]
         completed = SessionRepository.complete(db, session.id, transcript)
         assert completed.status == "completed"

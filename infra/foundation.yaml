@@ -1,0 +1,346 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Eloquence foundation: owner-scoped DynamoDB table, cost guardrails, container
+  registry, and the least-privilege execution role. Deploy this before the
+  backend service stack. Contains no secret material.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: staging
+    AllowedValues: [staging, production]
+    Description: Deployment environment. Chooses resource names only.
+
+  BudgetAlertEmail:
+    Type: String
+    Description: >
+      Email that receives cost alerts. Required: provisioning without a cost
+      alert is how a free-tier account produces a surprise bill.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: Must be a valid email address.
+
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: >
+      Monthly cost ceiling for alerting. The design targets the always-free
+      allowance, so any sustained spend above a dollar or two deserves a look.
+
+  # DynamoDB's always-free allowance is 25 GB plus 25 provisioned RCU and 25 WCU.
+  # Provisioned mode is therefore the free-tier-eligible choice; on-demand is not
+  # covered by the always-free allowance.
+  TableReadCapacity:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 25
+  TableWriteCapacity:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 25
+
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+    Description: Log retention. Indefinite retention accrues storage cost forever.
+
+  BedrockRegion:
+    Type: String
+    Default: us-east-1
+    Description: Region where the scoring model is available.
+
+  BedrockModelId:
+    Type: String
+    Default: zai.glm-4.7-flash
+    Description: Model the execution role is permitted to invoke, and only this one.
+
+Resources:
+  # ── Data ──
+
+  DataTable:
+    Type: AWS::DynamoDB::Table
+    # Retained on stack delete so user data is never destroyed by a template
+    # change. Deleting user data must be a separate, deliberate action.
+    UpdateReplacePolicy: Retain
+    DeletionPolicy: Retain
+    Properties:
+      TableName: !Sub "eloquence-${EnvironmentName}"
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: !Ref TableReadCapacity
+        WriteCapacityUnits: !Ref TableWriteCapacity
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      # The application writes this epoch field onto expiring items. Enabling it
+      # here is what actually enforces the documented retention window.
+      TimeToLiveSpecification:
+        AttributeName: retention_expires_epoch
+        Enabled: true
+      SSESpecification:
+        # AWS-owned key: encryption at rest with no additional KMS charge.
+        SSEEnabled: false
+      PointInTimeRecoverySpecification:
+        # PITR bills per GB of backup. Off for staging, on for production.
+        PointInTimeRecoveryEnabled: !If [IsProduction, true, false]
+      Tags:
+        - Key: Application
+          Value: eloquence
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # ── Container registry ──
+
+  BackendRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "eloquence-backend-${EnvironmentName}"
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      ImageTagMutability: MUTABLE
+      # Untagged layers otherwise accumulate past the 500 MB free allowance.
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expire untagged images quickly",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": 1
+                },
+                "action": { "type": "expire" }
+              },
+              {
+                "rulePriority": 2,
+                "description": "Keep only the most recent tagged images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 5
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+
+  # ── Runtime identity ──
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/eloquence-backend-${EnvironmentName}"
+      RetentionInDays: !Ref LogRetentionDays
+
+  BackendExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "eloquence-backend-${EnvironmentName}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: owner-scoped-table-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Exactly the operations the repository performs, on exactly one
+              # table. Scan is deliberately absent: a cross-owner table scan
+              # must be impossible even if application code regresses.
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:BatchGetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:Query
+                  - dynamodb:TransactWriteItems
+                  - dynamodb:TransactGetItems
+                  - dynamodb:ConditionCheckItem
+                Resource: !GetAtt DataTable.Arn
+              - Effect: Deny
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:DeleteTable
+                Resource: "*"
+        - PolicyName: invoke-scoring-model
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # The execution role invokes the model directly, so no long-lived
+              # access keys exist anywhere in the deployment.
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${BedrockRegion}::foundation-model/${BedrockModelId}"
+                  - !Sub "arn:${AWS::Partition}:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/${BedrockModelId}"
+        - PolicyName: read-own-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParametersByPath
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/eloquence/${EnvironmentName}/*"
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:alias/aws/ssm"
+        - PolicyName: write-own-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${BackendLogGroup.Arn}:*"
+      Tags:
+        - Key: Application
+          Value: eloquence
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  # ── Cost guardrails ──
+
+  CostAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "eloquence-cost-alerts-${EnvironmentName}"
+      DisplayName: Eloquence cost alerts
+
+  CostAlertSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      Endpoint: !Ref BudgetAlertEmail
+      TopicArn: !Ref CostAlertTopic
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "eloquence-${EnvironmentName}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        # Warn on real spend, then again before the ceiling, then on forecast.
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 20
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+
+  TableReadThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "eloquence-${EnvironmentName}-table-read-throttle"
+      AlarmDescription: >
+        Sustained read throttling means provisioned capacity is too low and users
+        are seeing failures. Raise capacity deliberately rather than silently.
+      Namespace: AWS/DynamoDB
+      MetricName: ReadThrottleEvents
+      Dimensions:
+        - Name: TableName
+          Value: !Ref DataTable
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref CostAlertTopic
+
+  TableWriteThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "eloquence-${EnvironmentName}-table-write-throttle"
+      AlarmDescription: Sustained write throttling on the owner-scoped table.
+      Namespace: AWS/DynamoDB
+      MetricName: WriteThrottleEvents
+      Dimensions:
+        - Name: TableName
+          Value: !Ref DataTable
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref CostAlertTopic
+
+Conditions:
+  IsProduction: !Equals [!Ref EnvironmentName, production]
+
+Outputs:
+  TableName:
+    Description: DynamoDB table name for DYNAMODB_TABLE_NAME.
+    Value: !Ref DataTable
+    Export:
+      Name: !Sub "eloquence-${EnvironmentName}-table-name"
+  TableArn:
+    Value: !GetAtt DataTable.Arn
+    Export:
+      Name: !Sub "eloquence-${EnvironmentName}-table-arn"
+  ExecutionRoleArn:
+    Value: !GetAtt BackendExecutionRole.Arn
+    Export:
+      Name: !Sub "eloquence-${EnvironmentName}-role-arn"
+  RepositoryUri:
+    Description: Push the backend container image here.
+    Value: !GetAtt BackendRepository.RepositoryUri
+    Export:
+      Name: !Sub "eloquence-${EnvironmentName}-repository-uri"
+  LogGroupName:
+    Value: !Ref BackendLogGroup
+    Export:
+      Name: !Sub "eloquence-${EnvironmentName}-log-group"
+  SecretParameterPrefix:
+    Description: Write provider keys here as SecureString parameters.
+    Value: !Sub "/eloquence/${EnvironmentName}"

@@ -1,10 +1,6 @@
-/**
- * Home View - the practice workspace and section navigator.
- */
-
 import { useEffect, useMemo, useState, type ElementType } from "react";
 import {
-  Activity,
+  ArrowLeft,
   ArrowUpRight,
   BarChart3,
   BookOpenCheck,
@@ -13,116 +9,77 @@ import {
   Clock3,
   FileText,
   Heart,
-  LayoutDashboard,
-  Layers3,
   MessageSquareText,
-  Mic2,
   PanelTop,
   Play,
   ShieldCheck,
   Sparkles,
   Target,
-  X,
+  Trophy,
 } from "lucide-react";
-import { getCoachRecommendation, getHomeData, CoachRecommendation, HomeData } from "../api";
+import { getCoachRecommendation, getHomeData, type CoachRecommendation, type HomeData } from "../api";
+import {
+  isConversationalMode,
+  MODE_REGISTRY,
+  type ConversationalModeId,
+  type ModeAccent,
+  type ModeId,
+  type SpecializedModeId,
+} from "../modes";
+import { trackTelemetry, type SessionStartSource } from "../telemetry";
 import interviewPractice from "../assets/interview-practice.png";
 
 interface HomeViewProps {
-  onStartSession: (mode: string, topic?: string) => void;
-  onNavigate: (screen: string) => void;
+  onStartSession: (mode: ConversationalModeId, topic?: string, source?: SessionStartSource) => Promise<boolean>;
+  onNavigate: (screen: SpecializedModeId | "interview" | "progress", source?: SessionStartSource) => void;
 }
 
-type SectionId = "overview" | "conversation" | "interview" | "resume-interview" | "presentation" | "fundamentals" | "social" | "project-defense" | "progress";
-type SectionTone = "mint" | "coral" | "blue" | "gold" | "ink";
-
-type SectionDefinition = {
-  id: SectionId;
-  label: string;
+type FormatDefinition = {
+  id: ModeId;
+  descriptor: string;
   eyebrow: string;
-  title: string;
   description: string;
-  actionLabel: string;
-  sessionLabel: string;
-  points: string[];
+  purpose: string;
+  whyItHelps: string;
+  bestFor: string;
+  duration: string;
+  points: readonly string[];
   icon: ElementType;
-  tone: SectionTone;
-  mode?: string;
-  screen?: string;
+  accent: ModeAccent;
 };
 
-const sections: SectionDefinition[] = [
-  {
-    id: "overview", label: "Overview", eyebrow: "Your workspace", title: "Practice with a clear head.",
-    description: "One focused rehearsal can change how you show up in the room.", actionLabel: "Coach me now", sessionLabel: "Recommended next session",
-    points: [], icon: LayoutDashboard, tone: "ink",
-  },
-  {
-    id: "conversation", label: "Conversation", eyebrow: "Build fluency", title: "Find your natural rhythm.",
-    description: "A relaxed, responsive space for speaking more clearly without overthinking every sentence.", actionLabel: "Start conversation", sessionLabel: "Open practice · 10 min",
-    points: ["Respond naturally to a live coach", "Notice pace, filler words, and clarity", "Leave with feedback you can use"], icon: MessageSquareText, tone: "mint", mode: "conversation",
-  },
-  {
-    id: "interview", label: "Mock interview", eyebrow: "Role-ready rehearsal", title: "Make your answers land.",
-    description: "Practice the moments that matter, from your introduction through your strongest impact story.", actionLabel: "Start mock interview", sessionLabel: "Focused session · 15 min",
-    points: ["Answer as you would in a real interview", "Receive targeted follow-up questions", "Review structure and delivery afterwards"], icon: Target, tone: "coral", mode: "interview",
-  },
-  {
-    id: "resume-interview", label: "Resume interview", eyebrow: "From your experience", title: "Turn your resume into a story.",
-    description: "Upload your resume and rehearse questions that connect directly to your projects and decisions.", actionLabel: "Use my resume", sessionLabel: "Personalized interview",
-    points: ["Upload a PDF, DOCX, TXT, or image", "Get questions grounded in your background", "Practice clear, credible project stories"], icon: FileText, tone: "blue", screen: "resume-interview",
-  },
-  {
-    id: "presentation", label: "Presentation lab", eyebrow: "Present with presence", title: "Rehearse the room, before the room.",
-    description: "Bring your deck or an idea, build your flow, and pressure-test the questions that might follow.", actionLabel: "Open presentation lab", sessionLabel: "Deck rehearsal · 20 min",
-    points: ["Upload a deck or generate slide content", "Practice delivery slide by slide", "Handle a realistic audience Q&A"], icon: PanelTop, tone: "gold", screen: "presentation",
-  },
-  {
-    id: "fundamentals", label: "Fundamentals", eyebrow: "Core speaking skills", title: "Strengthen the mechanics.",
-    description: "A focused practice loop for grammar, pronunciation, pace, and the confidence that comes with control.", actionLabel: "Practice fundamentals", sessionLabel: "Voice check-in · 8 min",
-    points: ["Speak from a simple, timely prompt", "See pace and filler-word metrics live", "Get a strict score and concrete corrections"], icon: BookOpenCheck, tone: "mint", screen: "fundamentals",
-  },
-  {
-    id: "social", label: "Social confidence", eyebrow: "Charisma & connection", title: "Speak with warmth and ease.",
-    description: "Practice real conversations with a lifelike person, or describe your situation and get concrete coaching.", actionLabel: "Build social confidence", sessionLabel: "Roleplay or advice",
-    points: ["Roleplay a cafe, party, or first date", "Get a charisma report with green flags", "Or just describe a situation for advice"], icon: Heart, tone: "coral", screen: "social",
-  },
-  {
-    id: "project-defense", label: "Project defense", eyebrow: "Present & defend", title: "Survive the tough panel.",
-    description: "Present your project, then face an adversarial panel that probes your weakest points, like a real defense.", actionLabel: "Defend my project", sessionLabel: "Present + Q&A grilling",
-    points: ["Describe your project and pick a panel", "Present it hands-free, out loud", "Face pressure questions and get scored"], icon: ShieldCheck, tone: "ink", screen: "project-defense",
-  },
-  {
-    id: "progress", label: "Progress", eyebrow: "Your trajectory", title: "See the change taking shape.",
-    description: "Review session history, measurable strengths, and the few areas that will have the biggest impact next.", actionLabel: "Open progress", sessionLabel: "Personal performance report",
-    points: ["Track every practice format in one place", "Compare your scores across core skills", "Turn patterns into your next rehearsal"], icon: BarChart3, tone: "ink", screen: "progress",
-  },
+const formats: readonly FormatDefinition[] = [
+  { id: "conversation", descriptor: "Free conversation", eyebrow: "Speak without a script", description: "Build a natural English rhythm in a relaxed, responsive conversation.", purpose: "Create a safe space to use English naturally, without rehearsing a fixed answer.", whyItHelps: "Regular open conversation turns vocabulary and grammar into an instinct, helping you respond with less translation and hesitation.", bestFor: "Students, graduates, and professionals who want everyday fluency, smoother small talk, or a low-pressure warm-up before another practice.", duration: "10–15 min", points: ["Talk through fresh everyday topics", "Receive a thoughtful reply after each pause", "Notice clarity and filler words as you go"], icon: MessageSquareText, accent: "mint" },
+  { id: "interview", descriptor: "Interview rehearsal", eyebrow: "Show your best work", description: "Practise a realistic job interview that follows your answers and asks the questions that matter.", purpose: "Prepare you to explain your experience clearly and confidently when a role, internship, or promotion is on the line.", whyItHelps: "Realistic follow-up questions expose vague answers early, so you can improve your structure, examples, and calm under pressure.", bestFor: "Job seekers, final-year students, interns, and professionals preparing for HR, behavioral, or first-round interviews.", duration: "15 min", points: ["Answer one focused question at a time", "Use real examples and the STAR structure", "Finish with concrete delivery feedback"], icon: Target, accent: "ink" },
+  { id: "confidence", descriptor: "Stage performance rehearsal", eyebrow: "Own the stage", description: "Rehearse anchoring, event hosting, speeches, or presentations in your chosen language and get a grounded delivery report.", purpose: "Help you build a complete, audience-ready performance before your real moment on stage.", whyItHelps: "Full uninterrupted takes reveal weak openings, rushed pacing, unclear transitions, and filler words before a live audience hears them.", bestFor: "Anchors, students, speakers, hosts, presenters, and anyone preparing to address a room.", duration: "5–12 min", points: ["Use your script, speak directly, or generate one from event details", "Record a complete performance without interruption", "Get language-matched feedback on structure and delivery"], icon: Trophy, accent: "coral" },
+  { id: "presentation", descriptor: "Presentation rehearsal", eyebrow: "Own the room", description: "Bring your deck, refine the story, and prepare for the audience questions that follow.", purpose: "Turn your slides into a clear story that an audience can follow, remember, and trust.", whyItHelps: "Practising with your actual deck reveals weak transitions, over-explained slides, and likely questions before you present live.", bestFor: "Students with viva or seminar presentations, professionals with client decks, and founders pitching an idea or project.", duration: "20 min", points: ["Upload a PPT or PDF", "Rehearse your message slide by slide", "Finish with audience Q&A and a report"], icon: PanelTop, accent: "blue" },
+  { id: "resume-interview", descriptor: "Resume interview", eyebrow: "Make experience memorable", description: "Turn the projects on your resume into clear, credible stories for a real interview.", purpose: "Help you turn every resume line into a strong, honest story about your contribution and impact.", whyItHelps: "Questions are grounded in your own background, so you practise the explanations recruiters are most likely to ask for.", bestFor: "Candidates with a resume ready who need to prepare for placements, job interviews, internships, or a career change.", duration: "15 min", points: ["Upload your resume securely", "Answer questions based on your own background", "Strengthen impact, depth, and structure"], icon: FileText, accent: "gold" },
+  { id: "fundamentals", descriptor: "Speaking fundamentals", eyebrow: "Build the base", description: "Strengthen the mechanics behind confident speech: grammar, pronunciation, pace, and fluency.", purpose: "Build the speaking foundations that make every other conversation, interview, and presentation easier.", whyItHelps: "Measured feedback on pace, fillers, grammar, and pronunciation shows exactly what to practise instead of guessing.", bestFor: "Beginners rebuilding speaking confidence, learners preparing for English communication, or anyone who wants targeted basics practice.", duration: "8 min", points: ["Speak freely from a simple prompt", "Measure pace, fillers, and word count", "Get corrections you can use immediately"], icon: BookOpenCheck, accent: "mint" },
+  { id: "social", descriptor: "Social confidence", eyebrow: "Connect with ease", description: "Practise warm, genuine conversation or get practical guidance for a real social situation.", purpose: "Help you build comfortable, genuine connection in social moments that can otherwise feel awkward or uncertain.", whyItHelps: "Roleplay lets you notice how your words, questions, and responses affect the flow before trying it in real life.", bestFor: "People preparing for introductions, networking, college conversations, dating, team bonding, or any situation where connection matters.", duration: "10 min", points: ["Choose a realistic situation or roleplay", "Learn which moments create connection", "Try an important moment again with coaching"], icon: Heart, accent: "coral" },
+  { id: "project-defense", descriptor: "Project defense", eyebrow: "Defend your thinking", description: "Present your work to a demanding panel and learn how to stand behind every decision.", purpose: "Prepare you to explain not just what you built, but why you made every important technical or product decision.", whyItHelps: "A demanding panel surfaces assumptions and trade-offs that may be challenged in a viva, review, interview, or client meeting.", bestFor: "Final-year students facing a project viva, developers presenting work, founders, and teams preparing for a technical review.", duration: "20 min", points: ["Set up the project and your panel", "Present your approach without interruption", "Handle pressure questions and find weak spots"], icon: ShieldCheck, accent: "ink" },
 ];
 
-const practiceModes = [
-  { target: "interview" as const, label: "Mock interview", description: "Pressure-test your answers with an AI interviewer.", detail: "Role-ready", icon: Target, tone: "coral" as const },
-  { target: "conversation" as const, label: "Free conversation", description: "Build rhythm, fluency, and natural responses.", detail: "Open practice", icon: MessageSquareText, tone: "mint" as const },
-  { target: "resume-interview" as const, label: "Resume rehearsal", description: "Answer questions built from your own experience.", detail: "Upload resume", icon: FileText, tone: "blue" as const },
-  { target: "presentation" as const, label: "Presentation lab", description: "Rehearse a deck, get coaching on delivery.", detail: "PPT or PDF", icon: PanelTop, tone: "gold" as const },
-  { target: "social" as const, label: "Social confidence", description: "Charisma roleplay or advice on your situation.", detail: "Connect & impress", icon: Heart, tone: "coral" as const },
-  { target: "project-defense" as const, label: "Project defense", description: "Present, then get grilled by a tough panel.", detail: "Present + Q&A", icon: ShieldCheck, tone: "ink" as const },
-];
+const COACH_MODE_LABELS: Record<ConversationalModeId, string> = {
+  conversation: "Baatcheet conversation",
+  interview: "Mulaqat interview",
+  confidence: "Honsla challenge",
+};
 
-const fallbackPlan = [
-  { mode: "Warm-up", topic: "Tell me about your current project", duration_minutes: 5 },
-  { mode: "Interview", topic: "Ownership and impact questions", duration_minutes: 12 },
-  { mode: "Review", topic: "Watch your pace and filler words", duration_minutes: 3 },
-];
-
-function scoreLabel(skill: string) {
-  return skill.replace(/[_-]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+function basisCopy(recommendation: CoachRecommendation): string {
+  if (recommendation.basis === "history") return "Built from completed practice, not abandoned attempts.";
+  if (recommendation.basis === "goal") return "A goal-led starter until completed practice gives your coach stronger evidence.";
+  return "A baseline starter. Complete it and future guidance will use your own practice evidence.";
 }
 
 export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
   const [homeData, setHomeData] = useState<HomeData | null>(null);
   const [coachRec, setCoachRec] = useState<CoachRecommendation | null>(null);
-  const [activeSection, setActiveSection] = useState<SectionId>("overview");
-  const [mobileNavigatorOpen, setMobileNavigatorOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<ModeId | null>(null);
   const [loading, setLoading] = useState(true);
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachLaunching, setCoachLaunching] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const [showCoachEvidence, setShowCoachEvidence] = useState(false);
 
   useEffect(() => { void loadData(); }, []);
 
@@ -130,189 +87,178 @@ export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
     try {
       setHomeData(await getHomeData());
     } catch {
-      // The interface still provides a useful first-session workspace.
+      // A first-time visitor still receives the full format experience.
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleCoachMe() {
-    try {
-      setCoachRec(await getCoachRecommendation());
-    } catch {
-      onStartSession("conversation", "A confident professional introduction");
-    }
-  }
-
-  function startCoachRecommendation() {
-    if (!coachRec) return;
-    onStartSession(coachRec.mode, coachRec.topic);
+  function chooseFormat(id: ModeId) {
+    setSelectedId(id);
     setCoachRec(null);
-  }
-
-  function selectSection(id: SectionId) {
-    setActiveSection(id);
-    setMobileNavigatorOpen(false);
+    setCoachError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function startActiveSection() {
-    const selected = sections.find((section) => section.id === activeSection) ?? sections[0];
-    if (selected.id === "overview") {
-      void handleCoachMe();
-    } else if (selected.mode) {
-      onStartSession(selected.mode);
-    } else if (selected.screen) {
-      onNavigate(selected.screen);
+  function returnToFormats() {
+    setSelectedId(null);
+    setCoachRec(null);
+    setCoachError(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleCoachMe() {
+    setCoachLoading(true);
+    setCoachError(null);
+    setShowCoachEvidence(false);
+    try {
+      setCoachRec(await getCoachRecommendation());
+    } catch {
+      setCoachError("Your coach could not prepare a recommendation. Please try again; no practice was started.");
+    } finally {
+      setCoachLoading(false);
     }
   }
 
-  const profile = homeData?.profile;
-  const scores = homeData?.scores ?? {};
-  const plan = homeData?.daily_plan?.length ? homeData.daily_plan : fallbackPlan;
-  const scoreEntries = Object.entries(scores).slice(0, 3);
+  async function startCoachRecommendation() {
+    if (!coachRec) return;
+    setCoachLaunching(true);
+    setCoachError(null);
+    void trackTelemetry({ event_name: "recommendation_selected", mode: coachRec.mode, source: "coach" });
+    if (coachRec.mode === "interview") {
+      onNavigate("interview", "coach");
+      return;
+    }
+    const started = await onStartSession(coachRec.mode, coachRec.topic, "coach");
+    if (!started) {
+      setCoachLaunching(false);
+      setCoachError("We could not start this practice. Your recommendation is still ready—please try again.");
+    }
+  }
+
+  async function startSelectedFormat() {
+    if (!selectedId) return;
+    if (selectedId === "interview") {
+      onNavigate("interview", "section");
+      return;
+    }
+    if (isConversationalMode(selectedId)) {
+      await onStartSession(selectedId, undefined, "section");
+      return;
+    }
+    onNavigate(selectedId, "section");
+  }
+
+  const firstName = homeData?.profile?.name?.trim().split(" ")[0];
+  const selected = selectedId ? formats.find((format) => format.id === selectedId) : null;
+  const selectedMeta = selected ? MODE_REGISTRY[selected.id] : null;
   const dateLabel = useMemo(
-    () => new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" }).format(new Date()),
-    []
+    () => new Intl.DateTimeFormat("en", { weekday: "long", month: "short", day: "numeric" }).format(new Date()),
+    [],
   );
-  const firstName = profile?.name?.trim().split(" ")[0];
-  const selected = sections.find((section) => section.id === activeSection) ?? sections[0];
-  const SelectedIcon = selected.icon;
-  const isOverview = selected.id === "overview";
+  const hasCompletedPractice = homeData?.recent_sessions.some((session) => session.status === "completed") ?? false;
 
   if (loading) {
-    return <div className="container"><p className="loading-text">Preparing your workspace</p></div>;
+    return <div className="container"><p className="loading-text">Preparing your practice studio</p></div>;
+  }
+
+  if (selected && selectedMeta) {
+    const Icon = selected.icon;
+    return (
+      <main className="format-detail-page">
+        <header className="format-detail-header">
+          <button className="format-back-button" onClick={returnToFormats}><ArrowLeft size={17} /> All formats</button>
+          <span className="detail-brand"><span aria-hidden="true">E</span> eloquence</span>
+          <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+        </header>
+        <section className={`format-detail-hero ${selected.accent}`} aria-labelledby="selected-format-title">
+          <div className="format-detail-copy">
+            <span className="format-kicker">{selected.eyebrow}</span>
+            <div className="format-name-line"><span className="format-detail-icon"><Icon size={25} /></span><p>{selected.descriptor}</p></div>
+            <h1 id="selected-format-title">{selectedMeta.label}</h1>
+            <p className="format-detail-description">{selected.description}</p>
+            <div className="format-detail-meta"><span><Clock3 size={16} /> {selected.duration}</span><span>Guided practice</span></div>
+            <button className="format-start-button" onClick={() => void startSelectedFormat()}><Play size={17} fill="currentColor" /> {selectedMeta.intro.startLabel || "Begin practice"}<ArrowUpRight size={17} /></button>
+          </div>
+          <div className="format-detail-guide">
+            <p>Inside this format</p>
+            <ol>{selected.points.map((point, index) => <li key={point}><span>0{index + 1}</span>{point}</li>)}</ol>
+            <div className="format-detail-tip"><Sparkles size={16} /><span>{selectedMeta.intro.tips?.[0]}</span></div>
+          </div>
+        </section>
+        <section className="format-decision-guide" aria-label={`Why choose ${selectedMeta.label}`}>
+          <article><p>Purpose</p><h2>What this is for</h2><span>{selected.purpose}</span></article>
+          <article><p>Why it helps</p><h2>What you will improve</h2><span>{selected.whyItHelps}</span></article>
+          <article><p>Best for</p><h2>When to choose it</h2><span>{selected.bestFor}</span></article>
+        </section>
+        <section className="format-next-note"><span>One format. One meaningful improvement.</span><button onClick={returnToFormats}>Explore another format <ChevronRight size={16} /></button></section>
+      </main>
+    );
   }
 
   return (
-    <div className="workspace-shell">
-      <aside className="workspace-sidebar" aria-label="Primary navigation">
-        <div className="brand-lockup"><div className="brand-mark" aria-hidden="true">E</div><span>eloquence</span></div>
-        <p className="side-nav-label">Practice studio</p>
-        <nav className="side-nav">
-          {sections.map((section) => {
-            const Icon = section.icon;
-            return (
-              <button
-                className={`side-nav-item ${activeSection === section.id ? "active" : ""}`}
-                key={section.id}
-                onClick={() => selectSection(section.id)}
-                aria-current={activeSection === section.id ? "page" : undefined}
-                title={`Explore ${section.label}`}
-              >
-                <Icon size={18} />
-                <span>{section.label}</span>
-                {activeSection === section.id && <ChevronRight size={15} />}
-              </button>
-            );
+    <main className="format-home-page">
+      <header className="format-home-header">
+        <div className="format-brand"><span className="format-brand-mark">E</span><span>eloquence</span></div>
+        <p className="format-date">{dateLabel}</p>
+        <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+      </header>
+
+      <section className="format-home-hero" aria-labelledby="format-chooser-title">
+        <div className="format-home-intro">
+          <p className="format-kicker">Your speaking studio</p>
+          <h1 id="format-chooser-title"><span>Choose a format</span><em>made for this moment.</em></h1>
+          <p>Whether you are preparing for a room, a role, or a conversation, choose one clear way to practise well.</p>
+        </div>
+        <div className="format-home-image" aria-hidden="true"><img src={interviewPractice} alt="" /><div><Sparkles size={16} /> {firstName ? `${firstName}, your next practice is waiting.` : "Your next practice is waiting."}</div></div>
+      </section>
+
+      <section className="format-library" aria-label="Practice formats">
+        <div className="format-library-heading"><div><p className="format-kicker">8 focused experiences</p><h2>Choose a format</h2></div><p className="format-library-note">Start where it matters most.</p></div>
+        <div className="format-card-grid">
+          {formats.map((format) => {
+            const Icon = format.icon;
+            const meta = MODE_REGISTRY[format.id];
+            return <button className={`format-card ${format.accent}`} key={format.id} onClick={() => chooseFormat(format.id)}>
+              <span className="format-card-top"><span className="format-card-icon"><Icon size={21} /></span><ArrowUpRight size={18} /></span>
+              <span className="format-card-descriptor">{format.descriptor}</span>
+              <strong>{meta.label}</strong>
+              <span className="format-card-description">{format.description}</span>
+              <span className="format-card-footer"><Clock3 size={14} /> {format.duration}</span>
+            </button>;
           })}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="streak-chip"><Activity size={16} /><span>Keep your streak alive</span></div>
-          <button className="profile-row" title="Your profile">
-            <span className="profile-avatar">{firstName?.[0] ?? "Y"}</span>
-            <span><strong>{firstName ?? "Your practice"}</strong><small>{profile?.english_level ?? "Personal workspace"}</small></span>
-            <ChevronRight size={16} />
-          </button>
         </div>
-      </aside>
+      </section>
 
-      <main className="workspace-main">
-        <header className="workspace-topbar">
-          <div><p className="eyebrow">{isOverview ? dateLabel : selected.eyebrow}</p><h1>{isOverview ? `Good to see you${firstName ? `, ${firstName}` : ""}.` : selected.label}</h1></div>
-          <button className="topbar-action" onClick={() => selectSection("progress")} title="Open progress"><BarChart3 size={18} /><span>Insights</span></button>
-        </header>
-
-        {isOverview ? (
-          <section className="practice-hero" aria-labelledby="hero-title">
-            <img src={interviewPractice} alt="Professional preparing for an online interview" />
-            <div className="practice-hero-scrim" />
-            <div className="practice-hero-content">
-              <span className="live-tag"><span /> Your coaching room is ready</span>
-              <h2 id="hero-title">{selected.title}</h2>
-              <p>{selected.description}</p>
-              <button className="hero-action" onClick={handleCoachMe}><Sparkles size={18} />{selected.actionLabel}<ArrowUpRight size={17} /></button>
-            </div>
-            <div className="hero-session-note"><Clock3 size={16} /><span>{selected.sessionLabel}</span><strong>{coachRec ? `${coachRec.duration_minutes} min` : "12 min"}</strong></div>
-          </section>
-        ) : (
-          <section className={`section-brief ${selected.tone}`} aria-labelledby="section-brief-title">
-            <div className="section-brief-icon"><SelectedIcon size={27} /></div>
-            <div className="section-brief-content">
-              <p className="section-brief-eyebrow">{selected.eyebrow}</p>
-              <h2 id="section-brief-title">{selected.title}</h2>
-              <p>{selected.description}</p>
-              <button className="section-brief-action" onClick={startActiveSection}><Play size={17} fill="currentColor" />{selected.actionLabel}<ArrowUpRight size={17} /></button>
-            </div>
-            <div className="section-brief-guide">
-              <span>{selected.sessionLabel}</span>
-              <ol>{selected.points.map((point) => <li key={point}>{point}</li>)}</ol>
-            </div>
-          </section>
-        )}
-
-        {coachRec && (
-          <section className="coach-recommendation" aria-live="polite">
-            <div className="recommendation-icon"><BrainCircuit size={20} /></div>
-            <div><p className="eyebrow">Coach recommendation</p><h3>{coachRec.reason}</h3><p>{coachRec.exercise_description}</p></div>
-            <div className="recommendation-meta"><span>{coachRec.topic}</span><span>{coachRec.duration_minutes} min</span></div>
-            <button className="compact-primary" onClick={startCoachRecommendation}>Start practice <ArrowUpRight size={16} /></button>
-            <button className="icon-dismiss" onClick={() => setCoachRec(null)} aria-label="Dismiss recommendation" title="Dismiss recommendation">×</button>
-          </section>
-        )}
-
-        <div className="workspace-grid">
-          <section className="today-panel" aria-labelledby="today-plan-title">
-            <div className="section-heading"><div><p className="eyebrow">A focused 20 minutes</p><h2 id="today-plan-title">Today&apos;s rehearsal plan</h2></div><button className="text-button" onClick={() => selectSection("fundamentals")}>Adjust focus <ChevronRight size={16} /></button></div>
-            <div className="plan-list">
-              {plan.slice(0, 3).map((item, index) => (
-                <button className="plan-row" key={`${item.mode}-${item.topic}-${index}`} onClick={() => onStartSession(item.mode, item.topic)}>
-                  <span className="plan-index">0{index + 1}</span><span className="plan-copy"><strong>{item.mode}</strong><span>{item.topic}</span></span><span className="plan-duration">{item.duration_minutes}m</span><ChevronRight size={17} />
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <aside className="score-panel" aria-labelledby="score-title">
-            <div className="section-heading compact"><div><p className="eyebrow">Your trajectory</p><h2 id="score-title">Skill pulse</h2></div><button className="icon-button" onClick={() => selectSection("progress")} aria-label="View skill progress" title="View skill progress"><ArrowUpRight size={17} /></button></div>
-            {scoreEntries.length > 0 ? (
-              <div className="skill-pulse-list">{scoreEntries.map(([skill, score]) => <div className="pulse-row" key={skill}><div><span>{scoreLabel(skill)}</span><strong>{score.toFixed(1)}<small>/10</small></strong></div><div className="pulse-track"><span style={{ width: `${Math.min(score * 10, 100)}%` }} /></div></div>)}</div>
-            ) : (
-              <div className="empty-pulse"><span className="pulse-orbit"><Mic2 size={20} /></span><p>Your first practice will unlock a personal skill baseline.</p></div>
-            )}
-            <button className="score-footer" onClick={() => selectSection("progress")}>See your full report <ChevronRight size={16} /></button>
-          </aside>
+      <section className={`format-coach-callout format-coach-callout--expanded${coachRec ? " is-ready" : ""}`} aria-live="polite">
+        <span className="format-coach-icon"><BrainCircuit size={21} /></span>
+        <div className="coach-callout-copy">
+          {coachRec ? <>
+            <p>Your next focused practice</p>
+            <h2>{coachRec.reason}</h2>
+            <span>{coachRec.exercise_description}</span>
+            <div className="coach-recipe"><span>{COACH_MODE_LABELS[coachRec.mode]}</span><span>Suggested pacing: ~{coachRec.duration_minutes} min</span></div>
+            <button className="coach-why-button" type="button" onClick={() => setShowCoachEvidence((shown) => !shown)} aria-expanded={showCoachEvidence}>
+              {showCoachEvidence ? "Hide decision details" : "Why this practice?"}
+            </button>
+            {showCoachEvidence && <div className="coach-evidence-panel">
+              <strong>{basisCopy(coachRec)}</strong>
+              <span className="coach-confidence">Recommendation confidence: {coachRec.confidence}</span>
+              <ul>{coachRec.evidence.map((item, index) => <li key={`${item.kind}-${index}`}>{item.label}</li>)}</ul>
+            </div>}
+          </> : <>
+            <p>{hasCompletedPractice ? "Not sure where to begin?" : "Start your baseline"}</p>
+            <h2>{hasCompletedPractice ? "Let your coach choose one focused next step." : "Complete one short practice, then get evidence-led guidance."}</h2>
+            <span>{hasCompletedPractice ? "Your coach uses completed practice—not abandoned attempts—to suggest a direct next exercise." : "Your first recommendation is a clear starter, not a diagnosis."}</span>
+          </>}
+          {coachError && <span className="coach-callout-error" role="alert">{coachError}</span>}
         </div>
-
-        <section className="practice-library" aria-labelledby="practice-library-title">
-          <div className="section-heading"><div><p className="eyebrow">Choose a format</p><h2 id="practice-library-title">Start a new rehearsal</h2></div><span className="library-note">Built around real-world speaking</span></div>
-          <div className="practice-grid">
-            {practiceModes.map((practice) => {
-              const Icon = practice.icon;
-              return <button className={`practice-tile ${practice.tone}`} onClick={() => selectSection(practice.target)} key={practice.label}><span className="practice-icon"><Icon size={21} /></span><span className="practice-tile-top"><span>{practice.detail}</span><ArrowUpRight size={17} /></span><strong>{practice.label}</strong><p>{practice.description}</p></button>;
-            })}
-          </div>
-        </section>
-      </main>
-
-      <nav className="mobile-nav" aria-label="Mobile navigation">
-        <button className={activeSection === "overview" ? "active" : ""} onClick={() => selectSection("overview")} title="Overview"><LayoutDashboard size={20} /><span>Home</span></button>
-        <button className={mobileNavigatorOpen ? "active" : ""} onClick={() => setMobileNavigatorOpen(true)} title="Explore practice paths"><Layers3 size={20} /><span>Paths</span></button>
-        <button className="mobile-start" onClick={startActiveSection} title={selected.actionLabel}><Play size={20} fill="currentColor" /><span>Start</span></button>
-        <button className={activeSection === "progress" ? "active" : ""} onClick={() => selectSection("progress")} title="Progress"><BarChart3 size={20} /><span>Progress</span></button>
-      </nav>
-
-      {mobileNavigatorOpen && (
-        <div className="mobile-path-sheet" role="dialog" aria-modal="true" aria-label="Practice paths">
-          <div className="mobile-path-sheet-head"><div><p className="eyebrow">Your coaching studio</p><h2>Choose a practice path</h2></div><button className="icon-button" onClick={() => setMobileNavigatorOpen(false)} aria-label="Close practice paths" title="Close practice paths"><X size={19} /></button></div>
-          <div className="mobile-path-list">
-            {sections.filter((section) => section.id !== "overview").map((section) => {
-              const Icon = section.icon;
-              return <button className={`mobile-path-row ${section.tone} ${activeSection === section.id ? "active" : ""}`} key={section.id} onClick={() => selectSection(section.id)}><span><Icon size={20} /></span><span><strong>{section.label}</strong><small>{section.eyebrow}</small></span><ChevronRight size={18} /></button>;
-            })}
-          </div>
-        </div>
-      )}
-    </div>
+        {coachRec ? <button className="coach-primary-action" type="button" onClick={() => void startCoachRecommendation()} disabled={coachLaunching}>
+          {coachLaunching ? "Starting practice…" : "Start focused practice"} <ArrowUpRight size={16} />
+        </button> : <button className="coach-primary-action" type="button" onClick={() => void handleCoachMe()} disabled={coachLoading}>
+          {coachLoading ? "Preparing your plan…" : "Guide me"} <ChevronRight size={16} />
+        </button>}
+      </section>
+    </main>
   );
 }

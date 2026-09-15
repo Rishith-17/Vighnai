@@ -1,0 +1,197 @@
+{
+  "tables": [
+    {
+      "AttributeDefinitions": [
+        {"AttributeName": "pk", "AttributeType": "S"},
+        {"AttributeName": "sk", "AttributeType": "S"}
+      ],
+      "TableName": "EloquenceData",
+      "KeySchema": [
+        {"AttributeName": "pk", "KeyType": "HASH"},
+        {"AttributeName": "sk", "KeyType": "RANGE"}
+      ],
+      "BillingMode": "PROVISIONED",
+      "ProvisionedThroughput": {
+        "ReadCapacityUnits": 5,
+        "WriteCapacityUnits": 5
+      }
+    }
+  ],
+  "items": {
+    "EloquenceData": [
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"PROFILE"},"entity_type":{"S":"profile"},"schema_version":{"N":"1"},"version":{"N":"1"},"onboarding_completed":{"BOOL":true},"display_name":{"S":"Test User"},"created_at":{"S":"2026-09-14T10:00:00Z"},"updated_at":{"S":"2026-09-14T10:00:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000001#META"},"entity_type":{"S":"session_meta"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"mode":{"S":"interview"},"status":{"S":"active"},"capability_hash":{"S":"sha256:example-only"},"created_at":{"S":"2026-09-14T10:05:00Z"},"updated_at":{"S":"2026-09-14T10:05:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000001#STATE"},"entity_type":{"S":"session_state"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"version":{"N":"1"},"status":{"S":"active"},"turn_count":{"N":"1"},"state":{"M":{"phase":{"S":"interview"},"difficulty":{"N":"3"}}},"created_at":{"S":"2026-09-14T10:05:00Z"},"updated_at":{"S":"2026-09-14T10:06:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000001#OP#turn-1"},"entity_type":{"S":"operation"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"client_operation_id":{"S":"turn-1"},"request_hash":{"S":"f00dbabe"},"status":{"S":"completed"},"response":{"M":{"user_text":{"S":"I described a measurable result."},"response_text":{"S":"What trade-off did you make?"}}},"created_at":{"S":"2026-09-14T10:06:00Z"},"updated_at":{"S":"2026-09-14T10:06:02Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000001#TURN#000000000001#turn-1"},"entity_type":{"S":"turn"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"sequence":{"N":"1"},"client_operation_id":{"S":"turn-1"},"role":{"S":"user"},"text":{"S":"I described a measurable result."},"created_at":{"S":"2026-09-14T10:06:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000001#REPORT"},"entity_type":{"S":"report"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"overall_score":{"N":"74"},"report":{"M":{"summary":{"S":"Clear evidence with room for stronger trade-off reasoning."},"top_actions":{"L":[{"S":"Quantify constraints"},{"S":"Name alternatives"}]}}},"created_at":{"S":"2026-09-14T10:20:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION_LIST#interview#active#8299999999999#01K5A000000000000000000001"},"entity_type":{"S":"session_list"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000001"},"mode":{"S":"interview"},"status":{"S":"active"},"title":{"S":"Software engineer interview"},"created_at":{"S":"2026-09-14T10:05:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"PROGRESS#OVERALL"},"entity_type":{"S":"progress"},"schema_version":{"N":"1"},"version":{"N":"2"},"completed_sessions":{"N":"4"},"average_score":{"N":"71"},"updated_at":{"S":"2026-09-14T10:20:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"PROGRESS#MODE#interview"},"entity_type":{"S":"progress"},"schema_version":{"N":"1"},"version":{"N":"2"},"mode":{"S":"interview"},"completed_sessions":{"N":"2"},"average_score":{"N":"74"},"updated_at":{"S":"2026-09-14T10:20:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"VOCAB#7edb1d4f6c0f"},"entity_type":{"S":"vocabulary"},"schema_version":{"N":"1"},"version":{"N":"1"},"normalized_word":{"S":"articulate"},"simple_meaning":{"S":"express clearly"},"mastery":{"N":"1"},"created_at":{"S":"2026-09-14T10:10:00Z"},"updated_at":{"S":"2026-09-14T10:10:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"MISTAKE#active#66726f6e742d"},"entity_type":{"S":"mistake"},"schema_version":{"N":"1"},"version":{"N":"1"},"category":{"S":"grammar"},"signature":{"S":"article-before-role"},"frequency":{"N":"2"},"status":{"S":"active"},"updated_at":{"S":"2026-09-14T10:20:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"MEMORY#preferred_coaching_style"},"entity_type":{"S":"memory"},"schema_version":{"N":"1"},"version":{"N":"1"},"value":{"S":"concise"},"updated_at":{"S":"2026-09-14T10:00:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"ARTIFACT#01K5A000000000000000000099"},"entity_type":{"S":"artifact"},"schema_version":{"N":"1"},"version":{"N":"1"},"artifact_id":{"S":"01K5A000000000000000000099"},"status":{"S":"ready"},"content_type":{"S":"application/pdf"},"size_bytes":{"N":"24576"},"checksum_sha256":{"S":"abc123"},"s3_key":{"S":"private/11111111/artifacts/01K5A000000000000000000099"},"created_at":{"S":"2026-09-14T09:00:00Z"},"updated_at":{"S":"2026-09-14T09:01:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"EVENT#8299999999000#01K5A000000000000000000088"},"entity_type":{"S":"telemetry"},"schema_version":{"N":"1"},"event_name":{"S":"session_started"},"mode":{"S":"interview"},"source":{"S":"direct"},"expires_at":{"N":"1799913600"},"created_at":{"S":"2026-09-14T10:05:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000002#META"},"entity_type":{"S":"session_meta"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000002"},"mode":{"S":"fundamentals"},"status":{"S":"active"},"created_at":{"S":"2026-09-14T11:00:00Z"},"updated_at":{"S":"2026-09-14T11:00:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION#01K5A000000000000000000002#STATE"},"entity_type":{"S":"session_state"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000002"},"version":{"N":"1"},"status":{"S":"active"},"turn_count":{"N":"2"},"state":{"M":{"phase":{"S":"practice"}}},"created_at":{"S":"2026-09-14T11:00:00Z"},"updated_at":{"S":"2026-09-14T11:02:00Z"}}}},
+      {"PutRequest":{"Item":{"pk":{"S":"USER#11111111-1111-4111-8111-111111111111"},"sk":{"S":"SESSION_LIST#fundamentals#active#8299999998999#01K5A000000000000000000002"},"entity_type":{"S":"session_list"},"schema_version":{"N":"1"},"session_id":{"S":"01K5A000000000000000000002"},"mode":{"S":"fundamentals"},"status":{"S":"active"},"title":{"S":"Speaking fundamentals"},"created_at":{"S":"2026-09-14T11:00:00Z"}}}}
+    ]
+  },
+  "access_patterns": [
+    {
+      "pattern": "AP1",
+      "description": "Conditionally initialize a profile in the authenticated user partition",
+      "table": "EloquenceData",
+      "dynamodb_operation": "PutItem",
+      "implementation": "aws dynamodb put-item --table-name EloquenceData --item '{\"pk\":{\"S\":\"USER#22222222-2222-4222-8222-222222222222\"},\"sk\":{\"S\":\"PROFILE\"},\"entity_type\":{\"S\":\"profile\"},\"schema_version\":{\"N\":\"1\"},\"version\":{\"N\":\"1\"}}' --condition-expression 'attribute_not_exists(#pk) AND attribute_not_exists(#sk)' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\"}'"
+    },
+    {
+      "pattern": "AP2",
+      "description": "Get the authenticated user's profile",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"PROFILE\"}}' --projection-expression '#pk,#sk,#entity,#version' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\",\"#entity\":\"entity_type\",\"#version\":\"version\"}'"
+    },
+    {
+      "pattern": "AP3",
+      "description": "Optimistically update profile preferences",
+      "table": "EloquenceData",
+      "dynamodb_operation": "UpdateItem",
+      "implementation": "aws dynamodb update-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"PROFILE\"}}' --update-expression 'SET #display_name = :name, #version = #version + :one' --condition-expression '#version = :expected' --expression-attribute-names '{\"#display_name\":\"display_name\",\"#version\":\"version\"}' --expression-attribute-values '{\":name\":{\"S\":\"Updated User\"},\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}'"
+    },
+    {
+      "pattern": "AP4",
+      "description": "Atomically create session metadata, state, and recent-list projection",
+      "table": "EloquenceData",
+      "dynamodb_operation": "TransactWriteItems",
+      "implementation": "aws dynamodb transact-write-items --transact-items '[{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION#01K5B000000000000000000001#META\"},\"entity_type\":{\"S\":\"session_meta\"},\"status\":{\"S\":\"active\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION#01K5B000000000000000000001#STATE\"},\"entity_type\":{\"S\":\"session_state\"},\"version\":{\"N\":\"1\"},\"status\":{\"S\":\"active\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION_LIST#conversation#active#8299999997999#01K5B000000000000000000001\"},\"entity_type\":{\"S\":\"session_list\"},\"status\":{\"S\":\"active\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}}]'"
+    },
+    {
+      "pattern": "AP5a",
+      "description": "Strongly read exact owned session metadata before mutation",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#META\"}}' --consistent-read --projection-expression '#pk,#sk,#status' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\",\"#status\":\"status\"}'"
+    },
+    {
+      "pattern": "AP5b",
+      "description": "Strongly read exact owned session state before mutation",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#STATE\"}}' --consistent-read --projection-expression '#pk,#sk,#state,#version' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\",\"#state\":\"state\",\"#version\":\"version\"}'"
+    },
+    {
+      "pattern": "AP6",
+      "description": "List recent sessions for one mode and status without a scan",
+      "table": "EloquenceData",
+      "dynamodb_operation": "Query",
+      "implementation": "aws dynamodb query --table-name EloquenceData --key-condition-expression '#pk = :pk AND begins_with(#sk, :prefix)' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\"}' --expression-attribute-values '{\":pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\":prefix\":{\"S\":\"SESSION_LIST#interview#active#\"}}' --limit 20"
+    },
+    {
+      "pattern": "AP7",
+      "description": "Conditionally claim one client operation",
+      "table": "EloquenceData",
+      "dynamodb_operation": "PutItem",
+      "implementation": "aws dynamodb put-item --table-name EloquenceData --item '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#OP#turn-claim\"},\"entity_type\":{\"S\":\"operation\"},\"status\":{\"S\":\"pending\"},\"request_hash\":{\"S\":\"abc987\"},\"lease_token\":{\"S\":\"lease-1\"},\"lease_expires_at\":{\"N\":\"1790000000\"}}' --condition-expression 'attribute_not_exists(#pk) AND attribute_not_exists(#sk)' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\"}'"
+    },
+    {
+      "pattern": "AP8",
+      "description": "Atomically advance state and commit a transcript turn plus replay record",
+      "table": "EloquenceData",
+      "dynamodb_operation": "TransactWriteItems",
+      "implementation": "aws dynamodb transact-write-items --transact-items '[{\"Update\":{\"TableName\":\"EloquenceData\",\"Key\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#STATE\"}},\"UpdateExpression\":\"SET #version = #version + :one, #turn_count = #turn_count + :one\",\"ConditionExpression\":\"#version = :expected\",\"ExpressionAttributeNames\":{\"#version\":\"version\",\"#turn_count\":\"turn_count\"},\"ExpressionAttributeValues\":{\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#TURN#000000000002#turn-2\"},\"entity_type\":{\"S\":\"turn\"},\"text\":{\"S\":\"I compared two alternatives.\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#OP#turn-2\"},\"entity_type\":{\"S\":\"operation\"},\"status\":{\"S\":\"completed\"},\"request_hash\":{\"S\":\"def654\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}}]'"
+    },
+    {
+      "pattern": "AP9",
+      "description": "Read a completed operation for idempotent replay",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#OP#turn-1\"}}' --projection-expression '#status,#response,#request_hash' --expression-attribute-names '{\"#status\":\"status\",\"#response\":\"response\",\"#request_hash\":\"request_hash\"}'"
+    },
+    {
+      "pattern": "AP10",
+      "description": "Atomically finalize a session, report, progress, and list status",
+      "table": "EloquenceData",
+      "dynamodb_operation": "TransactWriteItems",
+      "implementation": "aws dynamodb transact-write-items --transact-items '[{\"Update\":{\"TableName\":\"EloquenceData\",\"Key\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000002#STATE\"}},\"UpdateExpression\":\"SET #status = :completed, #version = #version + :one\",\"ConditionExpression\":\"#status = :active AND #version = :expected\",\"ExpressionAttributeNames\":{\"#status\":\"status\",\"#version\":\"version\"},\"ExpressionAttributeValues\":{\":completed\":{\"S\":\"completed\"},\":active\":{\"S\":\"active\"},\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}}},{\"Update\":{\"TableName\":\"EloquenceData\",\"Key\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000002#META\"}},\"UpdateExpression\":\"SET #status = :completed\",\"ConditionExpression\":\"#status = :active\",\"ExpressionAttributeNames\":{\"#status\":\"status\"},\"ExpressionAttributeValues\":{\":completed\":{\"S\":\"completed\"},\":active\":{\"S\":\"active\"}}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000002#REPORT\"},\"entity_type\":{\"S\":\"report\"},\"overall_score\":{\"N\":\"80\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}},{\"Update\":{\"TableName\":\"EloquenceData\",\"Key\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"PROGRESS#OVERALL\"}},\"UpdateExpression\":\"SET #version = #version + :one, #completed = #completed + :one\",\"ConditionExpression\":\"#version = :expected\",\"ExpressionAttributeNames\":{\"#version\":\"version\",\"#completed\":\"completed_sessions\"},\"ExpressionAttributeValues\":{\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"2\"}}}},{\"Delete\":{\"TableName\":\"EloquenceData\",\"Key\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION_LIST#fundamentals#active#8299999998999#01K5A000000000000000000002\"}}}},{\"Put\":{\"TableName\":\"EloquenceData\",\"Item\":{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION_LIST#fundamentals#completed#8299999998999#01K5A000000000000000000002\"},\"entity_type\":{\"S\":\"session_list\"},\"status\":{\"S\":\"completed\"}},\"ConditionExpression\":\"attribute_not_exists(#pk)\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\"}}}]'"
+    },
+    {
+      "pattern": "AP11",
+      "description": "Get an owned canonical report",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"SESSION#01K5A000000000000000000001#REPORT\"}}' --projection-expression '#report,#overall_score' --expression-attribute-names '{\"#report\":\"report\",\"#overall_score\":\"overall_score\"}'"
+    },
+    {
+      "pattern": "AP12a",
+      "description": "Batch get known overall and mode progress cards",
+      "table": "EloquenceData",
+      "dynamodb_operation": "BatchGetItem",
+      "implementation": "aws dynamodb batch-get-item --request-items '{\"EloquenceData\":{\"Keys\":[{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"PROGRESS#OVERALL\"}},{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"PROGRESS#MODE#interview\"}}],\"ProjectionExpression\":\"#pk,#sk,#completed\",\"ExpressionAttributeNames\":{\"#pk\":\"pk\",\"#sk\":\"sk\",\"#completed\":\"completed_sessions\"}}}'"
+    },
+    {
+      "pattern": "AP12b",
+      "description": "Query bounded progress projections by prefix",
+      "table": "EloquenceData",
+      "dynamodb_operation": "Query",
+      "implementation": "aws dynamodb query --table-name EloquenceData --key-condition-expression '#pk = :pk AND begins_with(#sk, :prefix)' --expression-attribute-names '{\"#pk\":\"pk\",\"#sk\":\"sk\"}' --expression-attribute-values '{\":pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\":prefix\":{\"S\":\"PROGRESS#\"}}' --limit 20"
+    },
+    {
+      "pattern": "AP13a",
+      "description": "Optimistically update a vocabulary card",
+      "table": "EloquenceData",
+      "dynamodb_operation": "UpdateItem",
+      "implementation": "aws dynamodb update-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"VOCAB#7edb1d4f6c0f\"}}' --update-expression 'SET #mastery = #mastery + :one, #version = #version + :one' --condition-expression '#version = :expected' --expression-attribute-names '{\"#mastery\":\"mastery\",\"#version\":\"version\"}' --expression-attribute-values '{\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}'"
+    },
+    {
+      "pattern": "AP13b",
+      "description": "Increment a recurring mistake",
+      "table": "EloquenceData",
+      "dynamodb_operation": "UpdateItem",
+      "implementation": "aws dynamodb update-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"MISTAKE#active#66726f6e742d\"}}' --update-expression 'SET #frequency = #frequency + :one, #version = #version + :one' --condition-expression '#version = :expected' --expression-attribute-names '{\"#frequency\":\"frequency\",\"#version\":\"version\"}' --expression-attribute-values '{\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}'"
+    },
+    {
+      "pattern": "AP13c",
+      "description": "Update one coaching-memory value",
+      "table": "EloquenceData",
+      "dynamodb_operation": "UpdateItem",
+      "implementation": "aws dynamodb update-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"MEMORY#preferred_coaching_style\"}}' --update-expression 'SET #value = :value, #version = #version + :one' --condition-expression '#version = :expected' --expression-attribute-names '{\"#value\":\"value\",\"#version\":\"version\"}' --expression-attribute-values '{\":value\":{\"S\":\"detailed\"},\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}'"
+    },
+    {
+      "pattern": "AP14a",
+      "description": "Get private artifact metadata by owner and artifact ID",
+      "table": "EloquenceData",
+      "dynamodb_operation": "GetItem",
+      "implementation": "aws dynamodb get-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"ARTIFACT#01K5A000000000000000000099\"}}' --projection-expression '#status,#s3_key,#checksum' --expression-attribute-names '{\"#status\":\"status\",\"#s3_key\":\"s3_key\",\"#checksum\":\"checksum_sha256\"}'"
+    },
+    {
+      "pattern": "AP14b",
+      "description": "Version artifact parsing status",
+      "table": "EloquenceData",
+      "dynamodb_operation": "UpdateItem",
+      "implementation": "aws dynamodb update-item --table-name EloquenceData --key '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"ARTIFACT#01K5A000000000000000000099\"}}' --update-expression 'SET #status = :status, #version = #version + :one' --condition-expression '#version = :expected' --expression-attribute-names '{\"#status\":\"status\",\"#version\":\"version\"}' --expression-attribute-values '{\":status\":{\"S\":\"processed\"},\":one\":{\"N\":\"1\"},\":expected\":{\"N\":\"1\"}}'"
+    },
+    {
+      "pattern": "AP15",
+      "description": "Write an allow-listed telemetry event with TTL",
+      "table": "EloquenceData",
+      "dynamodb_operation": "PutItem",
+      "implementation": "aws dynamodb put-item --table-name EloquenceData --item '{\"pk\":{\"S\":\"USER#11111111-1111-4111-8111-111111111111\"},\"sk\":{\"S\":\"EVENT#8299999998000#01K5C000000000000000000001\"},\"entity_type\":{\"S\":\"telemetry\"},\"event_name\":{\"S\":\"session_completed\"},\"expires_at\":{\"N\":\"1799913600\"}}' --condition-expression 'attribute_not_exists(#pk)' --expression-attribute-names '{\"#pk\":\"pk\"}'"
+    },
+    {
+      "pattern": "AP16a",
+      "description": "Query one authenticated user's records for export or deletion",
+      "table": "EloquenceData",
+      "dynamodb_operation": "Query",
+      "implementation": "aws dynamodb query --table-name EloquenceData --key-condition-expression '#pk = :pk' --expression-attribute-names '{\"#pk\":\"pk\"}' --expression-attribute-values '{\":pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"}}' --limit 100"
+    },
+    {
+      "pattern": "AP16b",
+      "description": "Delete a returned owner-scoped page in batches of at most 25",
+      "table": "EloquenceData",
+      "dynamodb_operation": "BatchWriteItem",
+      "implementation": "aws dynamodb batch-write-item --request-items '{\"EloquenceData\":[{\"DeleteRequest\":{\"Key\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION#01K5B000000000000000000001#META\"}}}},{\"DeleteRequest\":{\"Key\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION#01K5B000000000000000000001#STATE\"}}}},{\"DeleteRequest\":{\"Key\":{\"pk\":{\"S\":\"USER#33333333-3333-4333-8333-333333333333\"},\"sk\":{\"S\":\"SESSION_LIST#conversation#active#8299999997999#01K5B000000000000000000001\"}}}}]}'"
+    }
+  ]
+}

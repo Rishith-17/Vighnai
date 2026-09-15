@@ -110,13 +110,15 @@ class TestConversationEngineMessages:
 
 class TestConversationEngineEnd:
     def test_end_session_saves_transcript(self, engine, mock_llm, db):
+        from tests._evidence import LONG_SPEECH
         engine.start_session(topic="daily life")
         mock_llm.chat.return_value = "Nice!"
-        engine.send_message("Had a good day")
+        for _ in range(4):
+            engine.send_message(LONG_SPEECH)
         result = engine.end_session()
         assert result["session_id"] is not None
-        assert result["turn_count"] == 1
-        assert len(result["transcript"]) == 3  # opening + user + response
+        assert result["turn_count"] == 4
+        assert len(result["transcript"]) == 9  # opening + four user/response pairs
 
 
 class TestDifficultyLevels:

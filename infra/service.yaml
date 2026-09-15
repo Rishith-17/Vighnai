@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Eloquence backend service: the container-image Lambda and its HTTPS Function
+  URL. Deploy after the foundation stack and after pushing an image. Contains no
+  secret material; provider keys are read at runtime from SSM Parameter Store.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: staging
+    AllowedValues: [staging, production]
+
+  ImageUri:
+    Type: String
+    Description: >
+      Full ECR image URI including tag or digest, for example
+      <account>.dkr.ecr.<region>.amazonaws.com/eloquence-backend-staging:<sha>.
+      Prefer an immutable digest so a redeploy cannot silently change code.
+
+  AllowedFrontendOrigin:
+    Type: String
+    Description: >
+      Exact HTTPS origin of the deployed frontend, for example
+      https://app.example.com. A wildcard is deliberately not accepted.
+    AllowedPattern: "^https://[A-Za-z0-9.-]+(:[0-9]+)?$"
+    ConstraintDescription: Must be a single explicit HTTPS origin.
+
+  SupabaseJwtIssuer:
+    Type: String
+    Description: https://<project-ref>.supabase.co/auth/v1
+    AllowedPattern: "^https://.+$"
+
+  SupabaseJwtAudience:
+    Type: String
+    Default: authenticated
+
+  # Function URLs bound a request by the function timeout rather than API
+  # Gateway's fixed 29-second integration cap, which spoken-turn scoring can
+  # exceed. Keep this above the slowest provider call and below the lease window.
+  FunctionTimeoutSeconds:
+    Type: Number
+    Default: 180
+    MinValue: 30
+    MaxValue: 900
+
+  FunctionMemoryMb:
+    Type: Number
+    Default: 1024
+    MinValue: 512
+    MaxValue: 3008
+    Description: >
+      Audio analysis shells out to ffmpeg, so CPU matters. Lambda scales CPU with
+      memory; 1024 MB is the smallest size that keeps ffmpeg responsive.
+
+  ReservedConcurrency:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 50
+    Description: >
+      Hard ceiling on parallel invocations. This is the primary blast-radius and
+      cost control: a traffic spike or retry storm cannot fan out unbounded.
+
+  BedrockModelId:
+    Type: String
+    Default: zai.glm-4.7-flash
+
+  BedrockRegion:
+    Type: String
+    Default: us-east-1
+    Description: Region where the chosen Bedrock model is available.
+
+Resources:
+  BackendFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "eloquence-backend-${EnvironmentName}"
+      Description: Owner-scoped Eloquence API served from a container image.
+      PackageType: Image
+      Code:
+        ImageUri: !Ref ImageUri
+      Role:
+        Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-role-arn"
+      Timeout: !Ref FunctionTimeoutSeconds
+      MemorySize: !Ref FunctionMemoryMb
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      Architectures: [x86_64]
+      LoggingConfig:
+        LogGroup:
+          Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-log-group"
+      Environment:
+        Variables:
+          # Startup validation refuses to serve unless these two agree.
+          APP_ENVIRONMENT: production
+          PERSISTENCE_BACKEND: dynamodb
+          DYNAMODB_TABLE_NAME:
+            Fn::ImportValue: !Sub "eloquence-${EnvironmentName}-table-name"
+          DYNAMODB_REGION: !Ref AWS::Region
+          # Secrets are resolved at cold start from this path, never from here.
+          SSM_PARAMETER_PREFIX: !Sub "/eloquence/${EnvironmentName}"
+          SUPABASE_JWT_ISSUER: !Ref SupabaseJwtIssuer
+          SUPABASE_JWKS_URL: !Sub "${SupabaseJwtIssuer}/.well-known/jwks.json"
+          SUPABASE_JWT_AUDIENCE: !Ref SupabaseJwtAudience
+          CORS_ALLOWED_ORIGINS: !Ref AllowedFrontendOrigin
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          # AWS_REGION is reserved by Lambda, so model routing uses its own name.
+          BEDROCK_REGION: !Ref BedrockRegion
+      Tags:
+        - Key: Application
+          Value: eloquence
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  BackendFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt BackendFunction.Arn
+      # The application verifies Supabase JWTs itself and must therefore receive
+      # unsigned requests from browsers. Every /api route fails closed without a
+      # valid bearer token, and /health exposes no tenant data.
+      AuthType: NONE
+      InvokeMode: BUFFERED
+      Cors:
+        AllowOrigins: [!Ref AllowedFrontendOrigin]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE]
+        AllowHeaders:
+          - authorization
+          - content-type
+          - x-request-id
+          - x-session-capability
+        AllowCredentials: false
+        MaxAge: 600
+
+  BackendFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref BackendFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  FunctionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "eloquence-${EnvironmentName}-backend-errors"
+      AlarmDescription: Unhandled backend errors, which users experience as failures.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BackendFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  FunctionThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "eloquence-${EnvironmentName}-backend-throttles"
+      AlarmDescription: >
+        Requests rejected by the concurrency ceiling. Expected under a spike;
+        sustained throttling means the ceiling needs a deliberate increase.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref BackendFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  BackendUrl:
+    Description: Set this as VITE_API_BASE_URL in the frontend build.
+    Value: !GetAtt BackendFunctionUrl.FunctionUrl
+  FunctionName:
+    Value: !Ref BackendFunction
+  HealthCheckCommand:
+    Description: Verify the deployment without exposing tenant data.
+    Value: !Sub "curl -fsS ${BackendFunctionUrl.FunctionUrl}health"

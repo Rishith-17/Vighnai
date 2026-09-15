@@ -2,19 +2,31 @@
  * Feedback View — shows session analysis results with corrections and Try Again buttons.
  */
 
-import { useState } from "react";
-import { FeedbackData, prepareTryAgain } from "../api";
+import { useEffect, useState } from "react";
+import { type FeedbackData, prepareTryAgain } from "../api";
+import type { ConversationalModeId } from "../modes";
+import { trackTelemetry, trackTelemetryOnce } from "../telemetry";
 import { useAudioPlayer } from "../hooks/useAudioPlayer";
 
 interface FeedbackViewProps {
   feedback: FeedbackData;
+  mode: ConversationalModeId;
   onTryAgain: (original: string, correction: string) => void;
   onDone: () => void;
 }
 
-export function FeedbackView({ feedback, onTryAgain, onDone }: FeedbackViewProps) {
+export function FeedbackView({ feedback, mode, onTryAgain, onDone }: FeedbackViewProps) {
   const player = useAudioPlayer();
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    void trackTelemetryOnce(`report:${mode}:${feedback.session_id}`, { event_name: "report_opened", mode });
+  }, [feedback.session_id, mode]);
+
+  function handleTryAgain(original: string, correction: string) {
+    void trackTelemetry({ event_name: "retry_selected", mode });
+    onTryAgain(original, correction);
+  }
 
   async function handlePlayCorrection(index: number, original: string, correction: string, explanation: string) {
     try {
@@ -91,7 +103,7 @@ export function FeedbackView({ feedback, onTryAgain, onDone }: FeedbackViewProps
                 </button>
                 <button
                   className="try-again-btn"
-                  onClick={() => onTryAgain(mistake.original, mistake.correction)}
+                  onClick={() => handleTryAgain(mistake.original, mistake.correction)}
                 >
                   Try Again
                 </button>

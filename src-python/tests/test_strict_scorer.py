@@ -16,7 +16,12 @@ from app.repositories import (
     SkillScoreRepository,
     ProfileRepository,
 )
-from app.engines.strict_scorer import StrictScorer, PRESENTATION_CATEGORIES
+from app.engines.strict_scorer import (
+    ADAPTIVE_INTERVIEW_CATEGORIES,
+    PRESENTATION_CATEGORIES,
+    StrictScorer,
+)
+from tests._evidence import LONG_SPEECH
 
 
 class FakeLLM:
@@ -47,7 +52,7 @@ def test_presentation_scoring_persists(db):
     fake_response = {
         "category_scores": {
             "structure": 45, "clarity": 40, "delivery_confidence": 35,
-            "filler_control": 30, "pace": 50, "slide_coverage": 55,
+            "grammar": 40, "pronunciation": 40, "filler_control": 30, "pace": 50, "slide_coverage": 55,
             "engagement": 42, "qa_handling": 38,
         },
         "overall_score": 42,
@@ -65,8 +70,8 @@ def test_presentation_scoring_persists(db):
     result = scorer.score_presentation(
         session_id=session.id,
         slides_summary="Slide 1: Intro; Slide 2: Results",
-        delivery_text="Um, so, like, this is basically the intro...",
-        qa_text="Q: What was the impact? A: Um, it was good I think.",
+        delivery_text="Um, so, like, this is basically the intro... " + LONG_SPEECH,
+        qa_text="Q: What was the impact? A: Um, it was good I think, we saw real growth.",
     )
 
     # Strict low score preserved
@@ -93,7 +98,7 @@ def test_presentation_scoring_persists(db):
     assert any("[presentation]" in w for w in (profile.weaknesses or []))
 
 
-def test_interview_scoring_missing_category_defaults(db):
+def test_interview_scoring_rejects_incomplete_categories(db):
     session = SessionRepository.create(db, session_type="resume_interview", topic="Interview")
 
     # Deliberately omit some categories to test normalization
@@ -107,13 +112,37 @@ def test_interview_scoring_missing_category_defaults(db):
     }
 
     scorer = StrictScorer(db, llm=FakeLLM(fake_response))
-    result = scorer.score_interview(
-        session_id=session.id,
-        resume_summary="Software engineer, 4 years, Python",
-        transcript_text="Q: Tell me about a project. A: I built an API.",
+    with pytest.raises(ValueError, match="incomplete"):
+        scorer.score_interview(
+            session_id=session.id,
+            resume_summary="Software engineer, 4 years, Python",
+            transcript_text="Q: Tell me about a project you are proud of. A: " + LONG_SPEECH,
+        )
+
+    assert StrictReportRepository.get_by_session(db, session.id) is None
+
+
+def test_adaptive_interview_preserves_genuinely_unassessed_categories(db):
+    category_scores = {key: 72 for key in ADAPTIVE_INTERVIEW_CATEGORIES}
+    category_scores["reasoning_depth"] = None
+    fake_response = {
+        "category_scores": category_scores,
+        "overall_score": 72,
+        "top_actions": ["Quantify impact", "Explain trade-offs", "Use tighter structure"],
+        "strengths": ["Clear examples"],
+        "confidence_note": "Lead with the decision.",
+        "summary": "Enough evidence was available for a partial, truthful assessment.",
+    }
+
+    result = StrictScorer(db, llm=FakeLLM(fake_response)).score_adaptive_interview(
+        session_id=1,
+        blueprint_summary="Behavioral interview",
+        transcript_text="Candidate: " + "evidence " * 220,
+        candidate_text="evidence " * 220,
+        evidence_summary="communication: OBSERVED",
+        metrics={"duration_seconds": 180},
+        persist=False,
     )
 
-    # Missing categories default to 50
-    assert result.category_scores["structure_star"] == 50.0
-    assert result.category_scores["resume_relevance"] == 70.0
-    assert result.overall_score == 68
+    assert result.category_scores["reasoning_depth"] is None
+    assert result.category_scores["communication"] == 72
