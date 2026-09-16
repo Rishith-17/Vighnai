@@ -13,13 +13,21 @@ interface AuthResult {
   message?: string;
 }
 
+interface SignUpResult {
+  verificationRequired: boolean;
+  message?: string;
+}
+
 interface AuthContextValue {
   configured: boolean;
   loading: boolean;
   session: Session | null;
   user: User | null;
-  sendEmailOtp: (email: string) => Promise<AuthResult>;
-  verifyEmailOtp: (email: string, token: string) => Promise<AuthResult>;
+  signInWithPassword: (email: string, password: string) => Promise<AuthResult>;
+  signUpWithPassword: (email: string, password: string) => Promise<SignUpResult>;
+  verifySignupCode: (email: string, token: string) => Promise<AuthResult>;
+  resendSignupCode: (email: string) => Promise<AuthResult>;
+  sendPasswordReset: (email: string) => Promise<AuthResult>;
   signInWithProvider: (provider: Extract<Provider, "google" | "github">) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -68,21 +76,52 @@ export function AuthProvider({ children }: PropsWithChildren) {
     loading,
     session,
     user: session?.user ?? null,
-    async sendEmailOtp(email) {
-      // Passwordless: Supabase emails a one-time code. shouldCreateUser lets a
-      // first-time visitor sign up with the same step, so there is no separate
-      // password or account-creation flow to maintain.
-      const { error } = await requireSupabase().auth.signInWithOtp({
-        email,
-        options: { shouldCreateUser: true, emailRedirectTo: authRedirectUrl() },
-      });
-      if (error) throw error;
-      return { message: "We sent a 6-digit code to your email. Enter it below to continue." };
-    },
-    async verifyEmailOtp(email, token) {
-      const { error } = await requireSupabase().auth.verifyOtp({ email, token, type: "email" });
+    async signInWithPassword(email, password) {
+      const { error } = await requireSupabase().auth.signInWithPassword({ email, password });
       if (error) throw error;
       return {};
+    },
+    async signUpWithPassword(email, password) {
+      // Create the account with the chosen password. When email confirmation is
+      // enabled, Supabase returns no session yet and emails a 6-digit code
+      // (template must include {{ .Token }}). The password is already stored, so
+      // after verification the user logs in with email + password from then on.
+      const { data, error } = await requireSupabase().auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: authRedirectUrl() },
+      });
+      if (error) throw error;
+      if (data.session) {
+        return { verificationRequired: false, message: "Account created. You're signed in." };
+      }
+      return {
+        verificationRequired: true,
+        message: "We emailed you a 6-digit code. Enter it to verify your account.",
+      };
+    },
+    async verifySignupCode(email, token) {
+      // Confirms the new account and signs the user in. Their password is now
+      // active for all future logins.
+      const { error } = await requireSupabase().auth.verifyOtp({ email, token, type: "signup" });
+      if (error) throw error;
+      return {};
+    },
+    async resendSignupCode(email) {
+      const { error } = await requireSupabase().auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: authRedirectUrl() },
+      });
+      if (error) throw error;
+      return { message: "A new code is on its way to your email." };
+    },
+    async sendPasswordReset(email) {
+      const { error } = await requireSupabase().auth.resetPasswordForEmail(email, {
+        redirectTo: authRedirectUrl(),
+      });
+      if (error) throw error;
+      return { message: "If that account exists, a password reset email was sent." };
     },
     async signInWithProvider(provider) {
       const { error } = await requireSupabase().auth.signInWithOAuth({
