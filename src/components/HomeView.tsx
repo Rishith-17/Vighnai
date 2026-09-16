@@ -16,6 +16,7 @@ import {
   Sparkles,
   Target,
   Trophy,
+  UserRound,
 } from "lucide-react";
 import { getCoachRecommendation, getHomeData, type CoachRecommendation, type HomeData } from "../api";
 import {
@@ -31,7 +32,7 @@ import interviewPractice from "../assets/interview-practice.png";
 
 interface HomeViewProps {
   onStartSession: (mode: ConversationalModeId, topic?: string, source?: SessionStartSource) => Promise<boolean>;
-  onNavigate: (screen: SpecializedModeId | "interview" | "progress", source?: SessionStartSource) => void;
+  onNavigate: (screen: SpecializedModeId | "interview" | "progress" | "profile", source?: SessionStartSource) => void;
 }
 
 type FormatDefinition = {
@@ -169,7 +170,10 @@ export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
         <header className="format-detail-header">
           <button className="format-back-button" onClick={returnToFormats}><ArrowLeft size={17} /> All formats</button>
           <span className="detail-brand"><span aria-hidden="true">V</span> Vighnai</span>
-          <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+          <div className="format-header-actions">
+            <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+            <button className="profile-nav-button" aria-label="Your profile" onClick={() => onNavigate("profile", "section")}><UserRound size={17} /></button>
+          </div>
         </header>
         <section className={`format-detail-hero ${selected.accent}`} aria-labelledby="selected-format-title">
           <div className="format-detail-copy">
@@ -201,7 +205,10 @@ export function HomeView({ onStartSession, onNavigate }: HomeViewProps) {
       <header className="format-home-header">
         <div className="format-brand"><span className="format-brand-mark">V</span><span>Vighnai</span></div>
         <p className="format-date">{dateLabel}</p>
-        <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+        <div className="format-header-actions">
+          <button className="quiet-insight-button" onClick={() => onNavigate("progress", "section")}><BarChart3 size={17} /><span>My progress</span></button>
+          <button className="profile-nav-button" aria-label="Your profile" onClick={() => onNavigate("profile", "section")}><UserRound size={17} /></button>
+        </div>
       </header>
 
       <section className="format-home-hero" aria-labelledby="format-chooser-title">

@@ -387,3 +387,23 @@
   .mode-detail-evidence-grid ul, .mode-detail-evidence-grid ol { margin: 0; padding-left: 18px; color: #617166; font-size: .78rem; line-height: 1.55; }
   .mode-detail-evidence-grid p:last-child { margin: 0; color: #6c7b70; font-size: .78rem; line-height: 1.5; }
 }
+
+/* ── Profile: laptop / desktop layout ── */
+@media (min-width: 641px) {
+  .profile-topbar { padding: 24px clamp(24px, 5vw, 56px); max-width: 1120px; margin: 0 auto; width: 100%; }
+  .profile-hero { max-width: 1120px; margin: 0 auto; width: 100%; padding: 8px clamp(24px, 5vw, 56px) 18px; gap: 24px; }
+  .profile-avatar { width: 92px; height: 92px; border-radius: 26px; font: 800 2.1rem Georgia, serif; }
+  .profile-hero-copy h1 { font-size: 2.5rem; }
+
+  .profile-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 1120px; margin: 0 auto; width: 100%; padding: 18px clamp(24px, 5vw, 56px) 0; }
+  .profile-card { padding: 26px; }
+  /* Account row spans full width and lays out inline */
+  .profile-account { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .profile-account .profile-card-head { margin-bottom: 0; }
+  .profile-account .profile-signout { flex: 0 0 auto; }
+
+  .profile-savebar { justify-content: center; gap: 20px; }
+  .profile-savebar .profile-save-note { margin-right: auto; max-width: 1120px; }
+  .profile-savebar { padding-left: max(clamp(24px,5vw,56px), calc((100vw - 1120px) / 2)); padding-right: max(clamp(24px,5vw,56px), calc((100vw - 1120px) / 2)); }
+  .profile-card:hover { box-shadow: 0 8px 30px rgba(23,55,47,.07); }
+}

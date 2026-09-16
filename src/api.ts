@@ -779,6 +779,51 @@ export async function completeOnboarding(data: {
   return res.json();
 }
 
+// ── Profile ──
+
+export interface UserProfile {
+  name: string;
+  education: string;
+  career_goal: string;
+  target_role: string;
+  current_english_level: string;
+  main_goals: string[];
+  interview_goals: string[];
+  public_speaking_goals: string[];
+  strengths: string[];
+  weaknesses: string[];
+  interests: string[];
+  preferred_practice_duration: number;
+  onboarding_completed: boolean;
+}
+
+export type ProfileUpdate = Partial<{
+  name: string;
+  education: string;
+  career_goal: string;
+  target_role: string;
+  current_english_level: string;
+  main_goals: string[];
+  interests: string[];
+  preferred_practice_duration: number;
+}>;
+
+export async function getProfile(): Promise<UserProfile> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/profile`);
+  if (!res.ok) throw new Error("Failed to load your profile");
+  return res.json() as Promise<UserProfile>;
+}
+
+export async function updateProfile(update: ProfileUpdate): Promise<{ status: string; updated_fields?: string[] }> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/profile`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to save your profile"));
+  return res.json();
+}
+
 export async function prepareTryAgain(
   original: string,
   correction: string,

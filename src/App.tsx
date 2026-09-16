@@ -12,6 +12,7 @@ import { FundamentalsView } from "./components/FundamentalsView";
 import { SocialView } from "./components/SocialView";
 import { ProjectDefenseView } from "./components/ProjectDefenseView";
 import { HonslaRehearsalView } from "./components/HonslaRehearsalView";
+import { ProfileView } from "./components/ProfileView";
 import { checkHealth, startSession, endSession, analyzeSession, getHomeData, type FeedbackData } from "./api";
 import type { ConversationalModeId, SpecializedModeId } from "./modes";
 import type { SessionStartSource } from "./telemetry";
@@ -26,6 +27,7 @@ type Screen =
   | "interview"
   | "feedback"
   | "progress"
+  | "profile"
   | SpecializedModeId;
 
 type EntryScreen = "onboarding" | "home";
@@ -111,7 +113,7 @@ function App() {
   }
 
   function handleNavigate(
-    destination: SpecializedModeId | "interview" | "progress",
+    destination: SpecializedModeId | "interview" | "progress" | "profile",
     source: SessionStartSource = "section",
   ) {
     setLaunchSource(source);
@@ -202,6 +204,10 @@ function App() {
 
   if (screen === "progress") {
     return <ProgressView onBack={() => setScreen("home")} />;
+  }
+
+  if (screen === "profile") {
+    return <ProfileView onBack={() => setScreen("home")} />;
   }
 
   if (screen === "presentation") {
