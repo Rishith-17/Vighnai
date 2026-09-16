@@ -56,12 +56,22 @@ async def transcribe_audio(
 
     sarvam = SarvamClient()
 
+    # Recognizers are far more accurate on clean 16 kHz mono PCM than on raw
+    # 48 kHz browser WebM/Opus, especially with background noise. Convert once
+    # up front; if ffmpeg is unavailable we fall back to the original bytes.
+    src_ext = "webm" if filename.endswith(".webm") else (filename.rsplit(".", 1)[-1] if "." in filename else "webm")
+    from app.audio_utils import to_clean_wav
+
+    cleaned = to_clean_wav(audio_bytes, src_ext=src_ext)
+    stt_bytes = cleaned if cleaned else audio_bytes
+    stt_filename = "audio.wav" if cleaned else filename
+
     # ── Fast path: try the whole clip directly ──
     try:
         stt = await sarvam.transcribe(
-            audio_bytes=audio_bytes,
+            audio_bytes=stt_bytes,
             language_code=language_code,
-            filename=filename,
+            filename=stt_filename,
         )
         return stt.transcript or ""
     except httpx.HTTPStatusError as e:
@@ -78,9 +88,7 @@ async def transcribe_audio(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Speech service error: {e}")
 
-    # ── Chunked path: audio exceeded 30s ──
-    src_ext = "webm" if filename.endswith(".webm") else (filename.rsplit(".", 1)[-1] if "." in filename else "webm")
-
+    # ── Chunked path: audio exceeded 30s (chunker re-cleans from the original) ──
     if not ffmpeg_available():
         raise HTTPException(
             status_code=413,
