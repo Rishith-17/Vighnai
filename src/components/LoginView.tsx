@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail, MailCheck, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 
 interface LoginViewProps {
@@ -12,14 +12,13 @@ function readableAuthError(error: unknown): string {
 }
 
 type Mode = "signin" | "signup";
-type Step = "form" | "verify";
+type Step = "form" | "confirm";
 
 export function LoginView(_props: LoginViewProps = {}) {
   const {
     configured,
     signInWithPassword,
     signUpWithPassword,
-    verifySignupCode,
     resendSignupCode,
     sendPasswordReset,
     signInWithProvider,
@@ -29,7 +28,6 @@ export function LoginView(_props: LoginViewProps = {}) {
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(
@@ -52,8 +50,7 @@ export function LoginView(_props: LoginViewProps = {}) {
       if (mode === "signup") {
         const result = await signUpWithPassword(email.trim(), password);
         if (result.verificationRequired) {
-          setStep("verify");
-          setNotice(result.message ?? "Enter the code we emailed you.");
+          setStep("confirm");
         } else if (result.message) {
           setNotice(result.message);
         }
@@ -68,30 +65,12 @@ export function LoginView(_props: LoginViewProps = {}) {
     }
   }
 
-  async function handleVerify(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const token = code.trim();
-    if (token.length < 6) {
-      setNotice("Enter the 6-digit code from your email.");
-      return;
-    }
-    setBusy(true);
-    setNotice("");
-    try {
-      await verifySignupCode(email.trim(), token);
-    } catch (error) {
-      setNotice(readableAuthError(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleResend() {
     setBusy(true);
     setNotice("");
     try {
       const result = await resendSignupCode(email.trim());
-      setNotice(result.message ?? "Code resent.");
+      setNotice(result.message ?? "Confirmation email resent.");
     } catch (error) {
       setNotice(readableAuthError(error));
     } finally {
@@ -130,18 +109,17 @@ export function LoginView(_props: LoginViewProps = {}) {
   function switchMode(next: Mode) {
     setMode(next);
     setStep("form");
-    setCode("");
     setPassword("");
     setNotice("");
   }
 
   const title =
-    step === "verify" ? "Verify your email." : mode === "signup" ? "Create your account." : "Welcome back.";
+    step === "confirm" ? "Confirm your email." : mode === "signup" ? "Create your account." : "Welcome back.";
   const subtitle =
-    step === "verify"
-      ? `Enter the 6-digit code we sent to ${email.trim()}.`
+    step === "confirm"
+      ? `We sent a confirmation link to ${email.trim()}.`
       : mode === "signup"
-        ? "Sign up with your email and a password. We'll email a code to verify it's you."
+        ? "Sign up with your email and a password. We'll email you a link to confirm it's you."
         : "Sign in with your email and password.";
 
   return (
@@ -166,14 +144,16 @@ export function LoginView(_props: LoginViewProps = {}) {
           <h2 id="login-title">{title}</h2>
           <p className="login-subtitle">{subtitle}</p>
 
-          {step === "verify" ? (
-            <form className="login-form" onSubmit={handleVerify}>
-              <label className="login-label" htmlFor="login-code">6-digit code</label>
-              <div className="login-input-wrap"><KeyRound size={17} aria-hidden="true" /><input id="login-code" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6} value={code} disabled={busy} onChange={(event) => setCode(event.target.value.replace(/[^0-9]/g, ""))} /></div>
-              <button className="login-primary-action" type="submit" disabled={busy}>{busy ? "Verifying..." : "Verify & continue"} {!busy && <ArrowRight size={17} />}</button>
-              <button type="button" className="login-guest-action" disabled={busy} onClick={() => void handleResend()}>Resend code <ArrowRight size={16} /></button>
+          {step === "confirm" ? (
+            <div className="login-form">
+              <div className="login-confirm-visual"><MailCheck size={40} aria-hidden="true" /></div>
+              <p className="login-confirm-copy">
+                Open the email and click the confirmation link. You'll be signed in automatically —
+                then next time just use your email and password.
+              </p>
+              <button type="button" className="login-guest-action" disabled={busy} onClick={() => void handleResend()}>Resend confirmation email <ArrowRight size={16} /></button>
               <button type="button" className="login-guest-action" disabled={busy} onClick={() => switchMode("signin")}><ArrowLeft size={16} /> Back to sign in</button>
-            </form>
+            </div>
           ) : (
             <form className="login-form" onSubmit={handleSubmit}>
               <label className="login-label" htmlFor="login-email">Email address</label>
