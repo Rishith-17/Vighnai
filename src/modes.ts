@@ -7,6 +7,7 @@ export const MODE_IDS = [
   "fundamentals",
   "social",
   "project-defense",
+  "group-discussion",
 ] as const;
 
 // `interview` remains in this compatibility union because recommendations,
@@ -21,6 +22,7 @@ export const SPECIALIZED_MODE_IDS = [
   "fundamentals",
   "social",
   "project-defense",
+  "group-discussion",
 ] as const;
 
 export type ModeId = (typeof MODE_IDS)[number];
@@ -33,7 +35,8 @@ export type PersistedModeId =
   | "resume_interview"
   | "fundamentals"
   | "social"
-  | "project_defense";
+  | "project_defense"
+  | "group_discussion";
 export type ModeAccent = "mint" | "coral" | "blue" | "gold" | "ink";
 
 export interface ModeIntroContent {
@@ -87,6 +90,10 @@ export const MODE_REGISTRY = {
     id: "project-defense", persistedId: "project_defense", label: "Tark", accent: "ink", launch: "screen",
     intro: { icon: "🛡️", title: "Tark — Project defense", tagline: "Present your project, then face a tough panel that probes your decisions.", steps: ["Add your project details and choose a panel.", "Present your project out loud.", "Face questions about weak assumptions and trade-offs.", "Receive a strict report and the holes a panel may attack."], tips: ["Know why you made every important decision.", "Specific answers beat buzzwords under pressure."], startLabel: "Begin Tark" },
   },
+  "group-discussion": {
+    id: "group-discussion", persistedId: "group_discussion", label: "Charcha", accent: "blue", launch: "screen",
+    intro: { icon: "👥", title: "Charcha — Group discussion", tagline: "Face a live panel of speakers who argue, interrupt, and build on points — enter, hold your ground, and lead.", steps: ["Pick a topic and difficulty, then meet your panel.", "The panel opens the discussion — cut in to make your point.", "Respond to others by name, counter, and stay in it.", "End for a placement-style GD evaluation."], tips: ["Enter early with a clear, structured point.", "Reference others by name and build on what they said.", "Try to summarise near the end to stand out."], startLabel: "Enter Charcha" },
+  },
 } satisfies Record<ModeId, ModeDefinition>;
 
 const MODE_ID_SET = new Set<string>(MODE_IDS);
@@ -105,6 +112,7 @@ export const MODE_INTROS: Record<ModeId, ModeIntroContent> = {
   fundamentals: MODE_REGISTRY.fundamentals.intro,
   social: MODE_REGISTRY.social.intro,
   "project-defense": MODE_REGISTRY["project-defense"].intro,
+  "group-discussion": MODE_REGISTRY["group-discussion"].intro,
 };
 
 export const MODE_ACCENTS: Record<ModeId, ModeAccent> = {
@@ -116,6 +124,7 @@ export const MODE_ACCENTS: Record<ModeId, ModeAccent> = {
   fundamentals: MODE_REGISTRY.fundamentals.accent,
   social: MODE_REGISTRY.social.accent,
   "project-defense": MODE_REGISTRY["project-defense"].accent,
+  "group-discussion": MODE_REGISTRY["group-discussion"].accent,
 };
 
 export function isModeId(value: unknown): value is ModeId {

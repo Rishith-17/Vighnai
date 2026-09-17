@@ -35,6 +35,7 @@ DIALOGUE_MODES = (
     "social",
     "presentation",
     "resume_interview",
+    "group_discussion",
 )
 TURN_LEASE_SECONDS = 300
 FINALIZATION_LEASE_SECONDS = 300
@@ -122,6 +123,11 @@ def bounded_turn_entries(entries: Sequence[Mapping[str, Any]]) -> list[dict[str,
         phase = str(item.get("phase") or "").strip()
         if phase:
             entry["phase"] = phase[:60]
+        # Group Discussion transcript entries carry the speaking participant's
+        # name; preserve it so the multi-speaker transcript survives round-trips.
+        speaker = str(item.get("speaker") or "").strip()
+        if speaker:
+            entry["speaker"] = speaker[:40]
         bounded.append(entry)
     return bounded
 

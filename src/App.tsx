@@ -12,6 +12,7 @@ import { FundamentalsView } from "./components/FundamentalsView";
 import { SocialView } from "./components/SocialView";
 import { ProjectDefenseView } from "./components/ProjectDefenseView";
 import { HonslaRehearsalView } from "./components/HonslaRehearsalView";
+import { GroupDiscussionView } from "./components/GroupDiscussionView";
 import { ProfileView } from "./components/ProfileView";
 import { checkHealth, startSession, endSession, analyzeSession, getHomeData, type FeedbackData } from "./api";
 import type { ConversationalModeId, SpecializedModeId } from "./modes";
@@ -232,6 +233,10 @@ function App() {
 
   if (screen === "project-defense") {
     return <ProjectDefenseView launchSource={launchSource} onExit={() => setScreen("home")} />;
+  }
+
+  if (screen === "group-discussion") {
+    return <GroupDiscussionView launchSource={launchSource} onExit={() => setScreen("home")} />;
   }
 
   if (!backendConnected) {

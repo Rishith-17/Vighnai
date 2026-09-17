@@ -3785,3 +3785,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .format-header-actions { display: inline-flex; align-items: center; gap: 10px; }
 .profile-nav-button { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--pf-line, rgba(23,55,47,.12)); border-radius: 11px; background: rgba(255,255,255,.6); color: #0d5c50; cursor: pointer; transition: background .2s, transform .2s; }
 .profile-nav-button:hover { background: #0d5c50; color: #fff; transform: translateY(-1px); }
+
+/* Group Discussion (Charcha) — panel roster + timer */
+.gd-timer { font: 700 .82rem inherit; color: #0d5c50; }
+.gd-roster { display: flex; flex-wrap: wrap; gap: 7px; margin: 6px 0 2px; }
+.gd-roster-chip { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; background: rgba(13,92,80,.09); color: #0d5c50; font-size: .74rem; font-weight: 700; }
+.gd-roster-chip.gd-roster-you { background: #0d5c50; color: #fff; }

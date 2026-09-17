@@ -113,6 +113,16 @@ PROJECT_DEFENSE_CATEGORIES = {
 }
 
 
+# Group Discussion mode: how the user performs in a placement/MBA-style GD.
+GROUP_DISCUSSION_CATEGORIES = {
+    "content": "Depth, relevance, and structure of points — substance and examples, not noise",
+    "assertiveness": "Enters early and firmly, holds ground under cross-talk — assertive, never aggressive",
+    "communication": "Clear, fluent, confident expression that is easy to follow",
+    "listening_reference": "Acknowledges and builds on others' points; refers to participants by name; not a monologue",
+    "contribution": "Stays engaged throughout, contributes enough, and attempts to steer or summarise",
+}
+
+
 class ScoreValidationError(ValueError):
     """Raised when a scorer response cannot support an evidence-based report."""
 
@@ -389,6 +399,56 @@ Return JSON:
 }}
 
 Return ONLY valid JSON. Every category must be present with a number 0-100."""
+
+
+GD_SCORING_PROMPT = """You are an experienced group-discussion evaluator from a campus placement / MBA admissions panel. You just observed a group discussion. Judge how the user performed against the standards a real GD panel uses. Be honest and specific — this is preparation for the real thing, so do not inflate scores.
+
+THE TOPIC: {topic}
+THE DISCUSSION (the user is "You"; the other named speakers are AI participants):
+{transcript_text}
+
+MEASURED DELIVERY METRICS (from the user's audio):
+{metrics_block}
+
+Score EACH category 0-100 using real GD standards:
+- Reward strong content (relevant, structured points with examples), assertive but respectful entry, clear confident delivery, referencing and building on others by name, and consistent contribution including any attempt to steer or summarise.
+- Deduct for staying silent too long, failing to enter against dominant speakers, shallow or repetitive points, monologuing without acknowledging others, aggression/rudeness, or getting talked over without recovering.
+- A candidate who barely spoke, made only generic points, or never engaged with others should score low — that is the honest signal they need.
+
+MOMENTS: Pick the 2-3 MOST INSTRUCTIVE moments. Quote the user's ACTUAL words. Types: "great" (a strong contribution), "improve" (okay but could be stronger), "missed" (a missed chance to enter, counter, or reference someone). Explain the GD skill and, for improve/missed, give a natural stronger line.
+
+CATEGORIES:
+{category_definitions}
+
+Return JSON:
+{{
+    "category_scores": {{ {category_keys} }},
+    "overall_score": 0-100 (holistic "how would this candidate be rated in a real GD"),
+    "green_flags": ["2-4 things the user did well in the discussion"],
+    "red_flags": ["1-3 things that hurt their GD performance, empty if none"],
+    "moments": [
+        {{
+            "type": "great | improve | missed",
+            "you_said": "the user's actual line, quoted",
+            "what_happened": "how the panel reacted / the effect it had",
+            "why": "the GD principle — why it worked or didn't",
+            "better": "a natural stronger line (only for improve/missed; empty string for great)",
+            "skill": "the GD skill, e.g. Initiative, Structuring points, Rebuttal, Referencing others, Summarising, Assertive entry"
+        }}
+    ],
+    "objective_met": {{"met": true or false, "note": "one sentence on whether they truly participated like a strong GD candidate"}},
+    "skills": {{
+        "strongest": {{"name": "skill name", "score": 0-100, "why": "one sentence"}},
+        "improve": {{"name": "skill name", "score": 0-100, "why": "one sentence"}}
+    }},
+    "real_life_challenge": "ONE small, specific thing to try in their next real group discussion, tied to their weakest skill",
+    "top_actions": ["exactly 3 specific things to improve, most impactful first"],
+    "strengths": ["1-3 genuine strengths"],
+    "confidence_note": "One encouraging sentence on how to command a GD more effectively",
+    "summary": "2-3 sentence honest assessment of their GD performance"
+}}
+
+Return ONLY valid JSON. Every category must be present with a number 0-100. Include 2-3 moments."""
 
 
 class StrictScorer:
@@ -672,6 +732,35 @@ class StrictScorer:
             score.metrics = metrics
         if persist:
             self._persist(session_id, "project_defense", score)
+        return score
+
+    def score_group_discussion(
+        self,
+        session_id: int | str,
+        topic: str,
+        transcript_text: str,
+        metrics_block: str = "",
+        metrics: Optional[dict] = None,
+        persist: bool = True,
+    ) -> StrictScore:
+        """Score a group-discussion session with a placement-style rubric."""
+        self._require_recorded_evidence(transcript_text, metrics, "group discussion contribution")
+        category_defs = "\n".join(f"- {k}: {v}" for k, v in GROUP_DISCUSSION_CATEGORIES.items())
+        category_keys = ", ".join(f'"{k}": 0' for k in GROUP_DISCUSSION_CATEGORIES)
+
+        prompt = GD_SCORING_PROMPT.format(
+            topic=topic or "A group discussion",
+            transcript_text=transcript_text or "(no discussion)",
+            metrics_block=metrics_block or "(no measured metrics available)",
+            category_definitions=category_defs,
+            category_keys=category_keys,
+        )
+
+        score = self._run_scoring(prompt, list(GROUP_DISCUSSION_CATEGORIES.keys()))
+        if metrics:
+            score.metrics = metrics
+        if persist:
+            self._persist(session_id, "group_discussion", score)
         return score
 
     def _run_scoring(

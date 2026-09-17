@@ -14,6 +14,7 @@ from app.init_db import init_database
 from app.routes.conversation import router as conversation_router
 from app.routes.feedback import router as feedback_router
 from app.routes.fundamentals import router as fundamentals_router
+from app.routes.group_discussion import router as group_discussion_router
 from app.routes.home import router as home_router
 from app.routes.honsla import router as honsla_router
 from app.routes.interview import router as interview_router
@@ -146,6 +147,7 @@ app.include_router(interview_router)
 app.include_router(fundamentals_router)
 app.include_router(tts_router)
 app.include_router(social_router)
+app.include_router(group_discussion_router)
 app.include_router(project_defense_router)
 app.include_router(honsla_router)
 app.include_router(telemetry_router)

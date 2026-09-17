@@ -1351,6 +1351,91 @@ export async function abandonSocialRoleplay(
   return res.json();
 }
 
+// ── Group Discussion (Charcha) ──
+
+export interface GDTopic { key: string; title: string; type: string; context: string; }
+export interface GDParticipant { name: string; role: string; }
+export interface GDPanelLine { speaker: string; text: string; }
+
+export interface GDStart {
+  session_id: number | string;
+  topic: string;
+  topic_key: string;
+  topic_type: string;
+  participants: GDParticipant[];
+  opening_panel: GDPanelLine[];
+  objective: string;
+}
+
+export interface GDMessageResponse extends ConversationResponse {
+  panel?: GDPanelLine[];
+  turn_count?: number;
+}
+
+export async function getGDTopics(): Promise<GDTopic[]> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/group-discussion/topics`);
+  if (!res.ok) throw new Error("Failed to load topics");
+  return (await res.json()).topics;
+}
+
+export async function startGroupDiscussion(
+  topic: string,
+  difficulty: number = 3,
+  launchSource: SessionStartSource = "direct",
+): Promise<GDStart> {
+  const res = await apiFetch(`${SIDECAR_URL}/api/group-discussion/start`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic, difficulty }),
+  });
+  if (!res.ok) throw new Error(await extractError(res, "Failed to start discussion"));
+  const data = await res.json() as GDStart;
+  return recordSessionStart("group-discussion", launchSource, data);
+}
+
+export async function sendGDMessage(
+  audioBlob: Blob,
+  sessionId: number | string,
+  clientTurnId?: string,
+): Promise<GDMessageResponse> {
+  const normalized = normalizeSessionId(sessionId, "group discussion");
+  const formData = new FormData();
+  formData.append("audio", audioBlob, "recording.webm");
+  formData.append("session_id", normalized);
+  formData.append("client_turn_id", clientTurnId?.trim() || crypto.randomUUID());
+
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      res = await apiFetch(`${SIDECAR_URL}/api/group-discussion/message`, { method: "POST", body: formData });
+      if (res.ok || res.status < 500) break;
+    } catch (requestError) {
+      if (attempt === 1) throw requestError;
+    }
+  }
+  if (!res) throw new Error("Message failed before the discussion server responded");
+  if (!res.ok) throw new ApiError(await extractError(res, `Message failed (HTTP ${res.status})`), res.status);
+  const data = await res.json() as GDMessageResponse;
+  return recordFirstUserTurn("group-discussion", normalized, data);
+}
+
+export async function endGroupDiscussion(sessionId: number | string): Promise<StrictReportData> {
+  const normalized = normalizeSessionId(sessionId, "group discussion");
+  const res = await apiFetch(`${SIDECAR_URL}/api/group-discussion/${encodeURIComponent(normalized)}/end`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to score session"), res.status);
+  const data = await res.json() as StrictReportData;
+  return recordSessionCompletion("group-discussion", data);
+}
+
+export async function abandonGroupDiscussion(
+  sessionId: number | string,
+): Promise<{ session_id: number | string; status: "abandoned"; report: null }> {
+  const normalized = normalizeSessionId(sessionId, "group discussion");
+  const res = await apiFetch(`${SIDECAR_URL}/api/group-discussion/${encodeURIComponent(normalized)}/abandon`, { method: "POST" });
+  if (!res.ok) throw new ApiError(await extractError(res, "Failed to end session"), res.status);
+  return res.json();
+}
+
 export async function getSocialAdvice(situation: string): Promise<SocialAdvice> {
   const res = await apiFetch(`${SIDECAR_URL}/api/social/advice`, {
     method: "POST",

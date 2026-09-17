@@ -120,6 +120,7 @@ STATELESS_API_PATHS = {
     ("/api/try-again/prepare", "POST"),
     ("/api/try-again/evaluate", "POST"),
     ("/api/social/scenarios", "GET"),
+    ("/api/group-discussion/topics", "GET"),
     ("/api/project-defense/panels", "GET"),
     ("/api/honsla/languages", "GET"),
     ("/api/presentation/generate-slide-script", "POST"),

@@ -12,7 +12,7 @@ import {
 
 describe("mode registry", () => {
   it("defines each canonical practice mode exactly once", () => {
-    expect(MODE_IDS).toHaveLength(8);
+    expect(MODE_IDS).toHaveLength(9);
     expect(new Set(MODE_IDS).size).toBe(MODE_IDS.length);
     expect(Object.keys(MODE_REGISTRY).sort()).toEqual([...MODE_IDS].sort());
 
