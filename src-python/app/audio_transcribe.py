@@ -50,11 +50,14 @@ async def transcribe_audio(
     filename: str,
     language_code: str = "en-IN",
 ) -> str:
-    """Transcribe audio with Sarvam, preserving the caller's validated language."""
+    """Transcribe audio, cleaning it first and — for English — falling back to
+    Deepgram Nova when Sarvam returns nothing usable (typically noisy audio).
+
+    Deepgram runs only on the turns Sarvam can't handle, so it stays a
+    noise-robust safety net rather than a per-turn cost.
+    """
     if not audio_bytes:
         return ""
-
-    sarvam = SarvamClient()
 
     # Recognizers are far more accurate on clean 16 kHz mono PCM than on raw
     # 48 kHz browser WebM/Opus, especially with background noise. Convert once
@@ -63,13 +66,68 @@ async def transcribe_audio(
     from app.audio_utils import to_clean_wav
 
     cleaned = to_clean_wav(audio_bytes, src_ext=src_ext)
-    stt_bytes = cleaned if cleaned else audio_bytes
+    clean_bytes = cleaned if cleaned else audio_bytes
+    is_english = language_code.lower().startswith("en")
+
+    sarvam_error = None
+    transcript = ""
+    try:
+        transcript = await _transcribe_sarvam(
+            clean_bytes=clean_bytes,
+            cleaned=cleaned is not None,
+            filename=filename,
+            language_code=language_code,
+            src_ext=src_ext,
+            original_bytes=audio_bytes,
+        )
+    except HTTPException as exc:
+        sarvam_error = exc
+
+    if is_meaningful_utterance(transcript):
+        return transcript
+
+    # Noise-robust fallback: English only, and only when Sarvam gave nothing
+    # usable — so Deepgram credits are spent solely on the hard/noisy turns.
+    if is_english:
+        deepgram_text = await _transcribe_deepgram(clean_bytes)
+        if is_meaningful_utterance(deepgram_text):
+            return deepgram_text
+
+    # No usable transcript from either engine.
+    if sarvam_error is not None:
+        raise sarvam_error
+    return transcript
+
+
+async def _transcribe_deepgram(audio_bytes: bytes) -> str:
+    """Best-effort Deepgram Nova transcription. Never raises: it is a fallback."""
+    try:
+        from app.deepgram_client import DeepgramClient
+
+        client = DeepgramClient()
+        if not client.available():
+            return ""
+        return await client.transcribe(audio_bytes, content_type="audio/wav", language="en")
+    except Exception:
+        return ""
+
+
+async def _transcribe_sarvam(
+    clean_bytes: bytes,
+    cleaned: bool,
+    filename: str,
+    language_code: str,
+    src_ext: str,
+    original_bytes: bytes,
+) -> str:
+    """Sarvam transcription with the fast-path and >30s chunked behavior."""
+    sarvam = SarvamClient()
     stt_filename = "audio.wav" if cleaned else filename
 
     # ── Fast path: try the whole clip directly ──
     try:
         stt = await sarvam.transcribe(
-            audio_bytes=stt_bytes,
+            audio_bytes=clean_bytes,
             language_code=language_code,
             filename=stt_filename,
         )
@@ -95,7 +153,7 @@ async def transcribe_audio(
             detail="Recording is longer than 30 seconds. Please record shorter segments.",
         )
 
-    chunks = to_wav_chunks(audio_bytes, src_ext=src_ext)
+    chunks = to_wav_chunks(original_bytes, src_ext=src_ext)
     if not chunks:
         raise HTTPException(
             status_code=413,

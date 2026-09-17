@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     deepgram_base_url: str = "https://api.deepgram.com"
     deepgram_tts_model: str = "aura-asteria-en"
+    # Deepgram Speech-to-Text is used only as a noise-robust fallback for
+    # English when Sarvam returns an empty/garbled transcript, so Deepgram
+    # credits are spent only on the hard turns that actually need it.
+    deepgram_stt_model: str = "nova-3"
 
     # AWS Bedrock
     aws_access_key_id: str = ""

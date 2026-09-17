@@ -35,8 +35,12 @@ class DeepgramTTSError(Exception):
     """Raised when Deepgram TTS fails (caller should fall back to browser TTS)."""
 
 
+class DeepgramSTTError(Exception):
+    """Raised when Deepgram speech-to-text fails (caller falls back or soft-fails)."""
+
+
 class DeepgramClient:
-    """Minimal Deepgram Aura TTS client."""
+    """Deepgram client: Aura TTS and Nova speech-to-text."""
 
     def __init__(
         self,
@@ -52,6 +56,59 @@ class DeepgramClient:
 
     def available(self) -> bool:
         return bool(self.api_key)
+
+    async def transcribe(
+        self,
+        audio_bytes: bytes,
+        content_type: str = "audio/wav",
+        model: Optional[str] = None,
+        language: str = "en",
+    ) -> str:
+        """Transcribe audio with Deepgram Nova. Returns the transcript text.
+
+        Used as a noise-robust fallback for English. Raises DeepgramSTTError on
+        failure so the caller can keep whatever the primary engine produced.
+        """
+        if not self.available():
+            raise DeepgramSTTError("Deepgram API key not configured.")
+        if not audio_bytes:
+            raise DeepgramSTTError("Empty audio.")
+
+        params = {
+            "model": model or settings.deepgram_stt_model,
+            "smart_format": "true",
+            "punctuate": "true",
+            "language": language,
+        }
+        url = f"{self.base_url}/v1/listen"
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                resp = await client.post(
+                    url,
+                    params=params,
+                    headers={
+                        "Authorization": f"Token {self.api_key}",
+                        "Content-Type": content_type,
+                    },
+                    content=audio_bytes,
+                )
+                resp.raise_for_status()
+                result = resp.json()
+        except httpx.HTTPStatusError as e:
+            detail = ""
+            try:
+                detail = e.response.text[:200]
+            except Exception:
+                detail = str(e)
+            raise DeepgramSTTError(f"Deepgram STT HTTP {e.response.status_code}: {detail}")
+        except Exception as e:
+            raise DeepgramSTTError(f"Deepgram STT failed: {e}")
+
+        try:
+            alt = result["results"]["channels"][0]["alternatives"][0]
+            return (alt.get("transcript") or "").strip()
+        except (KeyError, IndexError, TypeError):
+            return ""
 
     async def synthesize(self, text: str, model: Optional[str] = None) -> TTSResult:
         """
